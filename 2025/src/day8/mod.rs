@@ -20,23 +20,13 @@ fn parse_input(input: &str) -> ParseInputResult {
     let mut box_pairs: Vec<(usize, usize, f64)> = boxes
         .iter()
         .enumerate()
-        .flat_map(|(i, &(x1, y1, z1))| {
-            boxes
-                .iter()
-                .enumerate()
-                .filter_map(move |(j, &(x2, y2, z2))| {
-                    if i < j {
-                        // compute euclidean distance
-                        let dist = (((x2 as isize - x1 as isize).pow(2)
-                            + (y2 as isize - y1 as isize).pow(2)
-                            + (z2 as isize - z1 as isize).pow(2))
-                            as f64)
-                            .sqrt();
-                        Some((i, j, dist))
-                    } else {
-                        None
-                    }
-                })
+        .tuple_combinations()
+        .map(|((i, b1), (j, b2))| {
+            let dist = (((b1.0 as isize - b2.0 as isize).pow(2)
+                + (b1.1 as isize - b2.1 as isize).pow(2)
+                + (b1.2 as isize - b2.2 as isize).pow(2)) as f64)
+                .sqrt();
+            (i, j, dist)
         })
         .collect();
 
