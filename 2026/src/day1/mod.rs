@@ -1,25 +1,31 @@
-// The biggest ID in the input is 999
+// The biggest ID in the input is 999, and no ID appears more than 255 times
 const ID_COUNT: usize = 1000;
 
-fn count_ids(input: &str) -> [u16; ID_COUNT] {
-    let mut counts = [0u16; ID_COUNT];
-    let mut id = 0;
-    for &byte in input.as_bytes() {
-        if byte == b'\n' {
-            counts[id] += 1;
-            id = 0;
-        } else {
-            id = id * 10 + (byte - b'0') as usize;
-        }
+fn count_ids(input: &str) -> [u8; ID_COUNT] {
+    let bytes = input.as_bytes();
+    match bytes.iter().position(|&byte| byte == b'\n') {
+        Some(2) => count_ids_of_width::<2>(bytes),
+        Some(3) => count_ids_of_width::<3>(bytes),
+        width => panic!("unsupported ID width {width:?}"),
+    }
+}
+
+fn count_ids_of_width<const DIGITS: usize>(bytes: &[u8]) -> [u8; ID_COUNT] {
+    let mut counts = [0u8; ID_COUNT];
+    for line in bytes.chunks_exact(DIGITS + 1) {
+        let id = line[..DIGITS]
+            .iter()
+            .fold(0, |id, &digit| id * 10 + (digit - b'0') as usize);
+        counts[id] += 1;
     }
     counts
 }
 
 /// Multiplies the three IDs whose counts rank first, `worst` ranking below any real count
 fn product_of_first_three(
-    counts: &[u16; ID_COUNT],
-    worst: u16,
-    ranks_before: impl Fn(u16, u16) -> bool,
+    counts: &[u8; ID_COUNT],
+    worst: u8,
+    ranks_before: impl Fn(u8, u8) -> bool,
 ) -> u32 {
     // (count, ID) in rank order
     let mut first = [(worst, 0u32); 3];
@@ -42,7 +48,7 @@ pub fn part1(input: &str) -> u32 {
 }
 
 pub fn part2(input: &str) -> u32 {
-    product_of_first_three(&count_ids(input), u16::MAX, |count, other| {
+    product_of_first_three(&count_ids(input), u8::MAX, |count, other| {
         count != 0 && count < other
     })
 }
