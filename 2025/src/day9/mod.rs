@@ -21,7 +21,7 @@ pub fn part1(input: &str) -> usize {
 
     let mut max_area = 0;
 
-    for (&(x1, y1), &(x2, y2)) in tiles.iter().tuple_combinations() {
+    for [&(x1, y1), &(x2, y2)] in tiles.iter().array_combinations() {
         let area = (((x2 as isize - x1 as isize).abs() + 1)
             * ((y2 as isize - y1 as isize).abs() + 1)) as usize;
         if area > max_area {
@@ -41,7 +41,7 @@ pub fn part2(input: &str) -> usize {
 
     let mut max_area = 0;
 
-    for (&(x1, y1), &(x2, y2)) in tiles.iter().tuple_combinations() {
+    for [&(x1, y1), &(x2, y2)] in tiles.iter().array_combinations() {
         let mut is_valid = true;
 
         // check if any line intersects the rectangle formed by (x1, y1) and (x2, y2)

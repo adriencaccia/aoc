@@ -20,8 +20,8 @@ fn parse_input(input: &str) -> ParseInputResult {
     let mut box_pairs: Vec<(usize, usize, f64)> = boxes
         .iter()
         .enumerate()
-        .tuple_combinations()
-        .map(|((i, b1), (j, b2))| {
+        .array_combinations()
+        .map(|[(i, b1), (j, b2)]| {
             let dist = (((b1.0 as isize - b2.0 as isize).pow(2)
                 + (b1.1 as isize - b2.1 as isize).pow(2)
                 + (b1.2 as isize - b2.2 as isize).pow(2)) as f64)

@@ -85,7 +85,7 @@ pub fn part2(input: &str) -> u32 {
             problem.add_constraint(expr, ComparisonOp::Eq, joltage[l] as f64);
         }
 
-        let solution = problem.solve().unwrap();
+        let solution = problem.solve().unwrap().into_solution().unwrap();
 
         acc + solution.objective().round() as u32
     })
