@@ -241,7 +241,7 @@ version = "2.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "450a0e9df9df1c154156f4344f99d8f6f6e69d0fc4de96ef6e2e68b2ec3bce97"
 dependencies = [
- "colored",
+ "colored 2.1.0",
  "libc",
  "serde_json",
 ]
@@ -254,10 +254,27 @@ checksum = "c3b847e05a34be5c38f3f2a5052178a3bd32e6b5702f3ea775efde95c483a539"
 dependencies = [
  "anyhow",
  "cc",
- "colored",
- "getrandom",
+ "colored 2.1.0",
+ "getrandom 0.2.16",
  "glob",
  "libc",
+ "nix",
+ "serde",
+ "serde_json",
+ "statrs",
+]
+
+[[package]]
+name = "codspeed"
+version = "6.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a421b41e765c0882236030e4431c948bb77f95e7b1c3252a95e03ac996f94e"
+dependencies = [
+ "anyhow",
+ "cc",
+ "colored 3.1.1",
+ "getrandom 0.4.3",
+ "glob",
  "nix",
  "serde",
  "serde_json",
@@ -271,7 +288,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eb1a6cb9c20e177fde58cdef97c1c7c9264eb1424fe45c4fccedc2fb078a569"
 dependencies = [
  "codspeed 2.7.2",
- "colored",
+ "colored 2.1.0",
  "criterion",
 ]
 
@@ -283,8 +300,21 @@ checksum = "30a0e2a53beb18dec493ec133f226e0d35e8bb2fdc638ccf7351696eabee416c"
 dependencies = [
  "clap",
  "codspeed 4.1.0",
- "codspeed-criterion-compat-walltime",
- "colored",
+ "codspeed-criterion-compat-walltime 4.1.0",
+ "colored 2.1.0",
+ "regex",
+]
+
+[[package]]
+name = "codspeed-criterion-compat"
+version = "6.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13cb33de1bd72ed48368e2ee28359bf1899bfbb6f3d092ec1bc64906c956e68c"
+dependencies = [
+ "clap",
+ "codspeed 6.1.0",
+ "codspeed-criterion-compat-walltime 6.1.0",
+ "colored 3.1.1",
  "regex",
 ]
 
@@ -299,6 +329,31 @@ dependencies = [
  "ciborium",
  "clap",
  "codspeed 4.1.0",
+ "criterion-plot",
+ "is-terminal",
+ "itertools 0.10.5",
+ "num-traits",
+ "once_cell",
+ "oorandom",
+ "regex",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "tinytemplate",
+ "walkdir",
+]
+
+[[package]]
+name = "codspeed-criterion-compat-walltime"
+version = "6.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cc00b86b754510c75c78ea8e4264f6efc839d0d425f65aa59dfde5f1306b31"
+dependencies = [
+ "anes",
+ "cast",
+ "ciborium",
+ "clap",
+ "codspeed 6.1.0",
  "criterion-plot",
  "is-terminal",
  "itertools 0.10.5",
@@ -333,6 +388,15 @@ checksum = "cbf2150cce219b664a8a70df7a1f933836724b503f8a413af9365b4dcc4d90b8"
 dependencies = [
  "lazy_static",
  "windows-sys 0.48.0",
+]
+
+[[package]]
+name = "colored"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
+dependencies = [
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -482,6 +546,17 @@ dependencies = [
  "cfg-if",
  "libc",
  "wasi",
+]
+
+[[package]]
+name = "getrandom"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
 ]
 
 [[package]]
@@ -877,6 +952,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "r-efi"
+version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
 name = "rawpointer"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -999,7 +1080,7 @@ version = "0.1.0"
 dependencies = [
  "arrayvec",
  "clap",
- "codspeed-criterion-compat 4.1.0",
+ "codspeed-criterion-compat 6.1.0",
  "gcd",
  "image",
  "indoc",
