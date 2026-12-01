@@ -120,11 +120,7 @@ fn part2(mut grid: Vec<Vec<Tile>>) -> u32 {
                 .iter()
                 .find_map(
                     |(_, &(idx, load))| {
-                        if idx == grid_idx {
-                            Some(load)
-                        } else {
-                            None
-                        }
+                        if idx == grid_idx { Some(load) } else { None }
                     },
                 )
                 .unwrap();

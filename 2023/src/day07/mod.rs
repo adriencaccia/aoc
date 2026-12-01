@@ -16,20 +16,22 @@ enum HandType {
 }
 
 lazy_static! {
-    static ref CARD_ORDER: HashMap<char, u8> =
-        ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2']
-            .iter()
-            .rev()
-            .enumerate()
-            .map(|(i, &c)| (c, i as u8))
-            .collect();
-    static ref CARD_ORDER_JOKER: HashMap<char, u8> =
-        ['A', 'K', 'Q', 'T', '9', '8', '7', '6', '5', '4', '3', '2', 'J']
-            .iter()
-            .rev()
-            .enumerate()
-            .map(|(i, &c)| (c, i as u8))
-            .collect();
+    static ref CARD_ORDER: HashMap<char, u8> = [
+        'A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'
+    ]
+    .iter()
+    .rev()
+    .enumerate()
+    .map(|(i, &c)| (c, i as u8))
+    .collect();
+    static ref CARD_ORDER_JOKER: HashMap<char, u8> = [
+        'A', 'K', 'Q', 'T', '9', '8', '7', '6', '5', '4', '3', '2', 'J'
+    ]
+    .iter()
+    .rev()
+    .enumerate()
+    .map(|(i, &c)| (c, i as u8))
+    .collect();
     static ref HAND_TYPE_ORDER: HashMap<HandType, u8> = HandType::iter()
         .rev()
         .enumerate()
@@ -61,8 +63,8 @@ impl Hand {
         ) {
             let (max_key, _) = card_counter
                 .iter()
-                .filter(|(&k, _)| k != 'J')
-                .max_by_key(|(_, &v)| v)
+                .filter(|&(&k, _)| k != 'J')
+                .max_by_key(|&(_, &v)| v)
                 .unwrap();
             card_counter.entry(*max_key).and_modify(|v| *v += j_count);
             card_counter.remove_entry(&'J');

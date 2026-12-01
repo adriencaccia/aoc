@@ -140,7 +140,7 @@ fn visit_grid(
     grid: &[[u8; GRID_SIZE]; GRID_SIZE],
     mut visits: [[u8; GRID_SIZE]; GRID_SIZE],
 ) -> bool {
-    let (mut pos, dir) = path.last().unwrap();
+    let &(mut pos, ref dir) = path.last().unwrap();
     let mut dir = dir.clone();
     let mut previous_pos = pos;
     loop {
