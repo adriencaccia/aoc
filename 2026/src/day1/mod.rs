@@ -1,30 +1,58 @@
-use rustc_hash::FxHashMap;
+// The biggest ID in the input is 999
+const ID_COUNT: usize = 1000;
 
-fn entries_by_count(input: &str) -> Vec<(u32, u32)> {
-    let mut counts: FxHashMap<u32, u32> = FxHashMap::default();
-    for id in input.lines().map(|line| line.parse::<u32>().unwrap()) {
-        *counts.entry(id).or_default() += 1;
+fn for_each_id(input: &str, mut on_id: impl FnMut(usize)) {
+    let mut id = 0;
+    for &byte in input.as_bytes() {
+        if byte == b'\n' {
+            on_id(id);
+            id = 0;
+        } else {
+            id = id * 10 + (byte - b'0') as usize;
+        }
     }
-    let mut entries: Vec<(u32, u32)> = counts.into_iter().collect();
-    entries.sort_unstable_by_key(|&(_, count)| count);
-    entries
 }
 
 pub fn part1(input: &str) -> u32 {
-    entries_by_count(input)
-        .iter()
-        .rev()
-        .take(3)
-        .map(|(id, _)| id)
-        .product()
+    let mut counts = [0u16; ID_COUNT];
+    // IDs sorted by decreasing count; ID 0 never appears, so its count stays 0
+    let mut top = [0usize; 3];
+    for_each_id(input, |id| {
+        counts[id] += 1;
+        let count = counts[id];
+        let mut pos = match top.iter().position(|&top_id| top_id == id) {
+            Some(pos) => pos,
+            None if count > counts[top[2]] => {
+                top[2] = id;
+                2
+            }
+            None => return,
+        };
+        while pos > 0 && counts[top[pos - 1]] < count {
+            top.swap(pos, pos - 1);
+            pos -= 1;
+        }
+    });
+    top.iter().map(|&id| id as u32).product()
 }
 
 pub fn part2(input: &str) -> u32 {
-    entries_by_count(input)
-        .iter()
-        .take(3)
-        .map(|(id, _)| id)
-        .product()
+    let mut counts = [0u16; ID_COUNT];
+    for_each_id(input, |id| counts[id] += 1);
+    // (count, ID) sorted by increasing count
+    let mut bottom = [(u16::MAX, 0u32); 3];
+    for (id, &count) in counts.iter().enumerate() {
+        if count == 0 || count >= bottom[2].0 {
+            continue;
+        }
+        bottom[2] = (count, id as u32);
+        let mut pos = 2;
+        while pos > 0 && bottom[pos - 1].0 > count {
+            bottom.swap(pos, pos - 1);
+            pos -= 1;
+        }
+    }
+    bottom.iter().map(|&(_, id)| id).product()
 }
 
 #[cfg(test)]
