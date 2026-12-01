@@ -4,7 +4,7 @@ name: CodSpeed
 on:
   push:
     branches:
-      - "main" # or "master"
+      - "main"
   pull_request:
   # `workflow_dispatch` allows CodSpeed to trigger backtest
   # performance analysis in order to generate initial data.
@@ -14,8 +14,11 @@ jobs:
   benchmarks:
     name: Run benchmarks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup rust toolchain, cache and cargo-codspeed binary
         uses: moonrepo/setup-rust@v1
@@ -23,17 +26,20 @@ jobs:
           cache-target: release
           bins: cargo-codspeed, aoc-cli
 
-      - name: Download available input files
+      - name: Download the input files
         env:
           ADVENT_OF_CODE_SESSION: ${{ secrets.AOC_SESSION }}
         run: |
-          for i in {1..25}; do
-            aoc download -I -i 2024/src/day$i/input.txt --year 2024 -d $i || true
+          for dir in 2026/src/day*/; do
+            day=$(basename "$dir")
+            aoc download -I -i "${dir}input.txt" --year 2026 -d "${day#day}"
           done
+
       - name: Build the benchmark target(s)
-        run: cargo codspeed build --package rust-2024
+        run: cargo codspeed build --package rust-2026
 
       - name: Run the benchmarks
-        uses: CodSpeedHQ/action@v3
+        uses: CodSpeedHQ/action@v5
         with:
+          mode: simulation
           run: cargo codspeed run
