@@ -1,58 +1,50 @@
 // The biggest ID in the input is 999
 const ID_COUNT: usize = 1000;
 
-fn for_each_id(input: &str, mut on_id: impl FnMut(usize)) {
+fn count_ids(input: &str) -> [u16; ID_COUNT] {
+    let mut counts = [0u16; ID_COUNT];
     let mut id = 0;
     for &byte in input.as_bytes() {
         if byte == b'\n' {
-            on_id(id);
+            counts[id] += 1;
             id = 0;
         } else {
             id = id * 10 + (byte - b'0') as usize;
         }
     }
+    counts
 }
 
-pub fn part1(input: &str) -> u32 {
-    let mut counts = [0u16; ID_COUNT];
-    // IDs sorted by decreasing count; ID 0 never appears, so its count stays 0
-    let mut top = [0usize; 3];
-    for_each_id(input, |id| {
-        counts[id] += 1;
-        let count = counts[id];
-        let mut pos = match top.iter().position(|&top_id| top_id == id) {
-            Some(pos) => pos,
-            None if count > counts[top[2]] => {
-                top[2] = id;
-                2
-            }
-            None => return,
-        };
-        while pos > 0 && counts[top[pos - 1]] < count {
-            top.swap(pos, pos - 1);
-            pos -= 1;
-        }
-    });
-    top.iter().map(|&id| id as u32).product()
-}
-
-pub fn part2(input: &str) -> u32 {
-    let mut counts = [0u16; ID_COUNT];
-    for_each_id(input, |id| counts[id] += 1);
-    // (count, ID) sorted by increasing count
-    let mut bottom = [(u16::MAX, 0u32); 3];
+/// Multiplies the three IDs whose counts rank first, `worst` ranking below any real count
+fn product_of_first_three(
+    counts: &[u16; ID_COUNT],
+    worst: u16,
+    ranks_before: impl Fn(u16, u16) -> bool,
+) -> u32 {
+    // (count, ID) in rank order
+    let mut first = [(worst, 0u32); 3];
     for (id, &count) in counts.iter().enumerate() {
-        if count == 0 || count >= bottom[2].0 {
+        if !ranks_before(count, first[2].0) {
             continue;
         }
-        bottom[2] = (count, id as u32);
+        first[2] = (count, id as u32);
         let mut pos = 2;
-        while pos > 0 && bottom[pos - 1].0 > count {
-            bottom.swap(pos, pos - 1);
+        while pos > 0 && ranks_before(count, first[pos - 1].0) {
+            first.swap(pos, pos - 1);
             pos -= 1;
         }
     }
-    bottom.iter().map(|&(_, id)| id).product()
+    first.iter().map(|&(_, id)| id).product()
+}
+
+pub fn part1(input: &str) -> u32 {
+    product_of_first_three(&count_ids(input), 0, |count, other| count > other)
+}
+
+pub fn part2(input: &str) -> u32 {
+    product_of_first_three(&count_ids(input), u16::MAX, |count, other| {
+        count != 0 && count < other
+    })
 }
 
 #[cfg(test)]
