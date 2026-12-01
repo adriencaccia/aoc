@@ -994,6 +994,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust-2026"
+version = "0.1.0"
+dependencies = [
+ "arrayvec",
+ "clap",
+ "codspeed-criterion-compat 4.1.0",
+ "gcd",
+ "image",
+ "indoc",
+ "itertools 0.12.0",
+ "microlp",
+ "parse-display",
+ "paste",
+ "rayon",
+ "regex",
+ "rustc-hash",
+ "strum",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
