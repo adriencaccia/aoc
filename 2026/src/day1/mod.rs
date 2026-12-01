@@ -1,17 +1,30 @@
 use rustc_hash::FxHashMap;
 
-pub fn part1(input: &str) -> u32 {
+fn entries_by_count(input: &str) -> Vec<(u32, u32)> {
     let mut counts: FxHashMap<u32, u32> = FxHashMap::default();
     for id in input.lines().map(|line| line.parse::<u32>().unwrap()) {
         *counts.entry(id).or_default() += 1;
     }
     let mut entries: Vec<(u32, u32)> = counts.into_iter().collect();
-    entries.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-    entries.iter().take(3).map(|(id, _)| id).product()
+    entries.sort_unstable_by_key(|&(_, count)| count);
+    entries
+}
+
+pub fn part1(input: &str) -> u32 {
+    entries_by_count(input)
+        .iter()
+        .rev()
+        .take(3)
+        .map(|(id, _)| id)
+        .product()
 }
 
 pub fn part2(input: &str) -> u32 {
-    0
+    entries_by_count(input)
+        .iter()
+        .take(3)
+        .map(|(id, _)| id)
+        .product()
 }
 
 #[cfg(test)]
@@ -55,11 +68,11 @@ mod tests {
 
     #[test]
     fn test_example_part2() {
-        assert_eq!(part2(EXAMPLE_INPUT), 0);
+        assert_eq!(part2(EXAMPLE_INPUT), 193050);
     }
 
     #[test]
     fn test_part2() {
-        assert_eq!(part2(include_str!("input.txt")), 0);
+        assert_eq!(part2(include_str!("input.txt")), 60294190);
     }
 }
