@@ -29,5 +29,5 @@ macro_rules! benches {
     };
 }
 
-benches!(1);
+benches!(1, 2);
 criterion_main!(benches);
