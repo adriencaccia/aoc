@@ -1,14 +1,15 @@
-use rustc_hash::FxHashMap;
+const COLOR_COUNT: u32 = 6;
 
-const COLORS: &[u8] = b"roygbv";
-const COLOR_COUNT: u32 = COLORS.len() as u32;
-
-fn color_indices() -> FxHashMap<u8, u32> {
-    COLORS
-        .iter()
-        .enumerate()
-        .map(|(index, &color)| (color, index as u32))
-        .collect()
+fn color_index(byte: u8) -> u32 {
+    match byte {
+        b'r' => 0,
+        b'o' => 1,
+        b'y' => 2,
+        b'g' => 3,
+        b'b' => 4,
+        b'v' => 5,
+        _ => unreachable!(),
+    }
 }
 
 fn distance(previous: u32, current: u32) -> u32 {
@@ -20,11 +21,10 @@ fn distance(previous: u32, current: u32) -> u32 {
 }
 
 pub fn part1(input: &str) -> u32 {
-    let color_index = color_indices();
     let mut previous = 0;
     let mut total = 0;
     for byte in input.trim_end().bytes() {
-        let current = color_index[&byte];
+        let current = color_index(byte);
         total += distance(previous, current);
         previous = current;
     }
@@ -32,18 +32,18 @@ pub fn part1(input: &str) -> u32 {
 }
 
 pub fn part2(input: &str) -> u32 {
-    let color_index = color_indices();
-    let mut counts: FxHashMap<u8, u32> = FxHashMap::default();
+    let mut counts = [0u32; COLOR_COUNT as usize];
     for byte in input.trim_end().bytes() {
-        *counts.entry(byte).or_default() += 1;
+        counts[color_index(byte) as usize] += 1;
     }
     let mut previous = 0;
     let mut total = 0;
-    for color in b"rvbgyo" {
-        let Some(&count) = counts.get(color) else {
+    // red, violet, blue, green, yellow, orange
+    for current in [0, 5, 4, 3, 2, 1] {
+        let count = counts[current as usize];
+        if count == 0 {
             continue;
-        };
-        let current = color_index[color];
+        }
         total += distance(previous, current) + COLOR_COUNT * (count - 1);
         previous = current;
     }
