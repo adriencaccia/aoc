@@ -1,15 +1,18 @@
 const COLOR_COUNT: u32 = 6;
 
+const COLOR_INDEX: [u8; 256] = {
+    let mut table = [0u8; 256];
+    table[b'r' as usize] = 0;
+    table[b'o' as usize] = 1;
+    table[b'y' as usize] = 2;
+    table[b'g' as usize] = 3;
+    table[b'b' as usize] = 4;
+    table[b'v' as usize] = 5;
+    table
+};
+
 fn color_index(byte: u8) -> u32 {
-    match byte {
-        b'r' => 0,
-        b'o' => 1,
-        b'y' => 2,
-        b'g' => 3,
-        b'b' => 4,
-        b'v' => 5,
-        _ => unreachable!(),
-    }
+    COLOR_INDEX[byte as usize] as u32
 }
 
 fn distance(previous: u32, current: u32) -> u32 {
