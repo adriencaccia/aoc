@@ -71,9 +71,16 @@ pub fn part2(input: &str) -> u32 {
     let rows = forest.rows;
     let cols = forest.stride - 1;
     let mut grid = [[false; SIZE]; SIZE];
+    // `trees_left[row][col]`: index in `tree_cols` of the first tree of `row` at `col` or right of it
+    let mut trees_left = [[0u16; SIZE + 1]; SIZE];
     for row in 0..rows {
-        for &col in forest.row_tree_cols(row) {
-            grid[row][col as usize] = true;
+        let mut index = forest.row_starts[row];
+        for col in 0..=cols {
+            trees_left[row][col] = index as u16;
+            if col < cols && forest.is_tree(row, col) {
+                grid[row][col] = true;
+                index += 1;
+            }
         }
     }
 
@@ -84,14 +91,11 @@ pub fn part2(input: &str) -> u32 {
             let last_row = (top_right_row + cols - 1 - top_right_col).min(rows - 1);
             for top_left_row in top_right_row..=last_row {
                 let row_diff = top_left_row - top_right_row;
-                let row_trees = forest.row_tree_cols(top_left_row);
                 let min_col = top_right_col.saturating_sub(rows - 1 - top_left_row);
-                let first = row_trees.partition_point(|&col| (col as usize) < min_col);
-                for &top_left_col in &row_trees[first..] {
+                let first = trees_left[top_left_row][min_col] as usize;
+                let end = trees_left[top_left_row][top_right_col] as usize;
+                for &top_left_col in &forest.tree_cols[first..end] {
                     let top_left_col = top_left_col as usize;
-                    if top_left_col >= top_right_col {
-                        break;
-                    }
                     let col_diff = top_right_col - top_left_col;
                     if grid[top_left_row + col_diff][top_left_col + row_diff]
                         && grid[top_right_row + col_diff][top_right_col + row_diff]
