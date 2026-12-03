@@ -8,9 +8,11 @@ A day lives in `<year>/src/day<N>/mod.rs` and exposes `part1(input: &str)` and `
 
 The user usually writes from their phone, in messages like "day 3 part 1: <approach>". The year is the current one unless they say otherwise. Keep replies short.
 
+The user solves each puzzle themselves and takes every decision: you implement and run what they describe, you don't solve it for them. This holds for optimizing too.
+
 1. **Scaffold** (first message of a day, if `<year>/src/day<N>/` doesn't exist yet): copy `template/rust/mod.rs` to `<year>/src/day<N>/mod.rs`, add `pub mod day<N>;` to `<year>/src/lib.rs`, and add `N => run_day!(N, day<N>),` to the match in `<year>/src/main.rs`.
 2. **Download and read**: `aoc download -y <year> -d <N> -I -o -i <year>/src/day<N>/input.txt`, then `aoc read -y <year> -d <N>` for the statement (part 2 appears there once part 1 is solved).
-3. **Implement the user's approach.** Don't swap in a different algorithm. If theirs looks wrong, or too slow for the input, say so and ask before changing it. Widen the return type when the answer can overflow `u32`.
+3. **Implement the user's approach exactly**, widening the return type when the answer can overflow `u32`. When it is unclear, wrong, too slow for the input, or breaks (failing example, panic, wrong answer), stop and report what breaks with the evidence: the input, expected versus actual, the line that panics. Don't fix it, propose a fix or hint at one: wait for theirs. When optimizing, show where the time goes and leave finding the cut to them.
 4. **Check the example**: put the statement's example in `EXAMPLE_INPUT`, assert its answer in `test_example_part<P>`, and run `cargo test -p rust-<year> day<N>::`.
 5. **Get the answer**: `cargo run --release -p rust-<year> -- -d <N>`.
 6. **Submit** only once the example test passes: `aoc submit -y <year> -d <N> <P> <answer>`. Quote AoC's verdict (right, wrong, too high or low, or wait). After a wrong answer, don't resubmit until the user says so.
