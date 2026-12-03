@@ -1,26 +1,44 @@
 // The input grid is 141 by 141
 const SIZE: usize = 141;
 
-fn parse(input: &str, grid: &mut [[bool; SIZE]; SIZE]) -> (usize, usize, Vec<(usize, usize)>) {
+struct Forest<'a> {
+    bytes: &'a [u8],
+    stride: usize,
+    rows: usize,
+    cols: usize,
+    trees: Vec<(usize, usize)>,
+}
+
+impl Forest<'_> {
+    fn is_tree(&self, row: usize, col: usize) -> bool {
+        self.bytes[row * self.stride + col] == b'#'
+    }
+}
+
+fn parse(input: &str) -> Forest<'_> {
+    let bytes = input.as_bytes();
+    let stride = bytes.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+    let cols = stride - 1;
     let mut trees = Vec::with_capacity(1500);
-    let mut rows = 0;
-    let mut cols = 0;
-    for (row, line) in input.lines().enumerate() {
-        for (col, byte) in line.bytes().enumerate() {
+    for (row, line) in bytes.chunks(stride).enumerate() {
+        for (col, &byte) in line[..cols].iter().enumerate() {
             if byte == b'#' {
-                grid[row][col] = true;
                 trees.push((row, col));
             }
         }
-        rows = row + 1;
-        cols = line.len();
     }
-    (rows, cols, trees)
+    Forest {
+        bytes,
+        stride,
+        rows: bytes.len().div_ceil(stride),
+        cols,
+        trees,
+    }
 }
 
 pub fn part1(input: &str) -> u32 {
-    let mut grid = [[false; SIZE]; SIZE];
-    let (rows, _, trees) = parse(input, &mut grid);
+    let forest = parse(input);
+    let (rows, trees) = (forest.rows, &forest.trees);
     let mut squares = 0;
     let mut row_start = 0;
     for (index, &(row, col)) in trees.iter().enumerate() {
@@ -29,7 +47,10 @@ pub fn part1(input: &str) -> u32 {
         }
         for &(_, left) in &trees[row_start..index] {
             let side = col - left;
-            if row + side < rows && grid[row + side][left] && grid[row + side][col] {
+            if row + side < rows
+                && forest.is_tree(row + side, left)
+                && forest.is_tree(row + side, col)
+            {
                 squares += 1;
             }
         }
@@ -38,8 +59,12 @@ pub fn part1(input: &str) -> u32 {
 }
 
 pub fn part2(input: &str) -> u32 {
+    let forest = parse(input);
+    let (rows, cols, trees) = (forest.rows, forest.cols, &forest.trees);
     let mut grid = [[false; SIZE]; SIZE];
-    let (rows, cols, trees) = parse(input, &mut grid);
+    for &(row, col) in trees {
+        grid[row][col] = true;
+    }
 
     let mut squares = 0;
     let mut row_start = 0;
