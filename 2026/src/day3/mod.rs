@@ -30,9 +30,20 @@ fn parse(input: &str) -> Forest<'_> {
     let mut row_starts = Vec::with_capacity(rows + 1);
     for line in bytes.chunks(stride) {
         row_starts.push(tree_cols.len());
-        for (col, &byte) in line[..cols].iter().enumerate() {
+        let line = &line[..cols];
+        let mut chunks = line.chunks_exact(8);
+        for (chunk_index, chunk) in chunks.by_ref().enumerate() {
+            // Bit 0 of each byte is set for `#` (0x23) and clear for `.` (0x2E)
+            let mut trees = u64::from_le_bytes(chunk.try_into().unwrap()) & 0x0101_0101_0101_0101;
+            while trees != 0 {
+                tree_cols.push((chunk_index * 8 + trees.trailing_zeros() as usize / 8) as u8);
+                trees &= trees - 1;
+            }
+        }
+        let remainder_start = cols - chunks.remainder().len();
+        for (offset, &byte) in chunks.remainder().iter().enumerate() {
             if byte == b'#' {
-                tree_cols.push(col as u8);
+                tree_cols.push((remainder_start + offset) as u8);
             }
         }
     }
