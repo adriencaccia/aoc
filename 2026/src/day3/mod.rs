@@ -5,15 +5,19 @@ struct Forest<'a> {
     bytes: &'a [u8],
     stride: usize,
     rows: usize,
-    cols: usize,
-    trees: Vec<(usize, usize)>,
-    // Index in `trees` of the first tree of each row, plus the tree count
+    // Columns of the trees, row by row, in reading order
+    tree_cols: Vec<u8>,
+    // Index in `tree_cols` of the first tree of each row, plus the tree count
     row_starts: Vec<usize>,
 }
 
 impl Forest<'_> {
     fn is_tree(&self, row: usize, col: usize) -> bool {
         self.bytes[row * self.stride + col] == b'#'
+    }
+
+    fn row_tree_cols(&self, row: usize) -> &[u8] {
+        &self.tree_cols[self.row_starts[row]..self.row_starts[row + 1]]
     }
 }
 
@@ -22,43 +26,40 @@ fn parse(input: &str) -> Forest<'_> {
     let stride = bytes.iter().position(|&byte| byte == b'\n').unwrap() + 1;
     let cols = stride - 1;
     let rows = bytes.len().div_ceil(stride);
-    let mut trees = Vec::with_capacity(1500);
+    let mut tree_cols = Vec::with_capacity(1500);
     let mut row_starts = Vec::with_capacity(rows + 1);
-    for (row, line) in bytes.chunks(stride).enumerate() {
-        row_starts.push(trees.len());
+    for line in bytes.chunks(stride) {
+        row_starts.push(tree_cols.len());
         for (col, &byte) in line[..cols].iter().enumerate() {
             if byte == b'#' {
-                trees.push((row, col));
+                tree_cols.push(col as u8);
             }
         }
     }
-    row_starts.push(trees.len());
+    row_starts.push(tree_cols.len());
     Forest {
         bytes,
         stride,
         rows,
-        cols,
-        trees,
+        tree_cols,
         row_starts,
     }
 }
 
 pub fn part1(input: &str) -> u32 {
     let forest = parse(input);
-    let (rows, trees) = (forest.rows, &forest.trees);
     let mut squares = 0;
-    let mut row_start = 0;
-    for (index, &(row, col)) in trees.iter().enumerate() {
-        if trees[row_start].0 != row {
-            row_start = index;
-        }
-        for &(_, left) in &trees[row_start..index] {
-            let side = col - left;
-            if row + side < rows
-                && forest.is_tree(row + side, left)
-                && forest.is_tree(row + side, col)
-            {
-                squares += 1;
+    for row in 0..forest.rows {
+        let cols = forest.row_tree_cols(row);
+        for (index, &col) in cols.iter().enumerate() {
+            for &left in &cols[..index] {
+                let side = (col - left) as usize;
+                if row + side < forest.rows
+                    && forest.is_tree(row + side, left as usize)
+                    && forest.is_tree(row + side, col as usize)
+                {
+                    squares += 1;
+                }
             }
         }
     }
@@ -67,30 +68,36 @@ pub fn part1(input: &str) -> u32 {
 
 pub fn part2(input: &str) -> u32 {
     let forest = parse(input);
-    let (rows, cols, trees, row_starts) =
-        (forest.rows, forest.cols, &forest.trees, &forest.row_starts);
+    let rows = forest.rows;
+    let cols = forest.stride - 1;
     let mut grid = [[false; SIZE]; SIZE];
-    for &(row, col) in trees {
-        grid[row][col] = true;
+    for row in 0..rows {
+        for &col in forest.row_tree_cols(row) {
+            grid[row][col as usize] = true;
+        }
     }
 
     let mut squares = 0;
-    for &(top_right_row, top_right_col) in trees {
-        let last_row = (top_right_row + cols - 1 - top_right_col).min(rows - 1);
-        for top_left_row in top_right_row..=last_row {
-            let row_diff = top_left_row - top_right_row;
-            let row_trees = &trees[row_starts[top_left_row]..row_starts[top_left_row + 1]];
-            let min_col = top_right_col.saturating_sub(rows - 1 - top_left_row);
-            let first = row_trees.partition_point(|&(_, col)| col < min_col);
-            for &(_, top_left_col) in &row_trees[first..] {
-                if top_left_col >= top_right_col {
-                    break;
-                }
-                let col_diff = top_right_col - top_left_col;
-                if grid[top_left_row + col_diff][top_left_col + row_diff]
-                    && grid[top_right_row + col_diff][top_right_col + row_diff]
-                {
-                    squares += 1;
+    for top_right_row in 0..rows {
+        for &top_right_col in forest.row_tree_cols(top_right_row) {
+            let top_right_col = top_right_col as usize;
+            let last_row = (top_right_row + cols - 1 - top_right_col).min(rows - 1);
+            for top_left_row in top_right_row..=last_row {
+                let row_diff = top_left_row - top_right_row;
+                let row_trees = forest.row_tree_cols(top_left_row);
+                let min_col = top_right_col.saturating_sub(rows - 1 - top_left_row);
+                let first = row_trees.partition_point(|&col| (col as usize) < min_col);
+                for &top_left_col in &row_trees[first..] {
+                    let top_left_col = top_left_col as usize;
+                    if top_left_col >= top_right_col {
+                        break;
+                    }
+                    let col_diff = top_right_col - top_left_col;
+                    if grid[top_left_row + col_diff][top_left_col + row_diff]
+                        && grid[top_right_row + col_diff][top_right_col + row_diff]
+                    {
+                        squares += 1;
+                    }
                 }
             }
         }
