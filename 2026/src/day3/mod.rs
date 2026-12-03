@@ -42,14 +42,22 @@ pub fn part2(input: &str) -> u32 {
     let (rows, cols, trees) = parse(input, &mut grid);
 
     let mut squares = 0;
-    for &(top_right_row, top_right_col) in &trees {
-        for &(top_left_row, top_left_col) in &trees {
-            if top_left_row < top_right_row || top_left_col >= top_right_col {
+    let mut row_start = 0;
+    for (index, &(top_right_row, top_right_col)) in trees.iter().enumerate() {
+        if trees[row_start].0 != top_right_row {
+            row_start = index;
+        }
+        let last_row = top_right_row + (cols - 1 - top_right_col);
+        for &(top_left_row, top_left_col) in &trees[row_start..] {
+            if top_left_row > last_row {
+                break;
+            }
+            if top_left_col >= top_right_col {
                 continue;
             }
             let row_diff = top_left_row - top_right_row;
             let col_diff = top_right_col - top_left_col;
-            if top_right_col + row_diff >= cols || top_left_row + col_diff >= rows {
+            if top_left_row + col_diff >= rows {
                 continue;
             }
             let (bottom_left_row, bottom_left_col) =
