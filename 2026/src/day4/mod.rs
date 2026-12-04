@@ -32,8 +32,28 @@ pub fn part1(input: &str) -> u32 {
         .sum()
 }
 
+fn fits_pattern_len(barcode: &[u8], len: usize) -> bool {
+    let mut pattern = barcode[..len].to_vec();
+    for block in barcode[len..].chunks(len) {
+        for (slot, &color) in pattern.iter_mut().zip(block) {
+            if color == b'?' {
+                continue;
+            }
+            if *slot == b'?' {
+                *slot = color;
+            } else if *slot != color {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 pub fn part2(input: &str) -> u32 {
-    0
+    let barcode: Vec<u8> = input.bytes().filter(|&byte| byte != b'\n').collect();
+    (1..=barcode.len())
+        .find(|&len| fits_pattern_len(&barcode, len))
+        .unwrap() as u32
 }
 
 #[cfg(test)]
@@ -68,11 +88,29 @@ mod tests {
 
     #[test]
     fn test_example_part2() {
-        assert_eq!(part2(EXAMPLE_INPUT), 0);
+        assert_eq!(
+            part2(indoc! {"
+                rro??
+                ?g
+                ?g???
+                ??r?????
+                ??g?
+                ??
+                yy?v?o
+                ???v
+                b?g??
+                ?y??v?or
+                ????r?o
+                ??
+                ?????
+                ?r??v?r
+            "}),
+            16
+        );
     }
 
     #[test]
     fn test_part2() {
-        assert_eq!(part2(include_str!("input.txt")), 0);
+        assert_eq!(part2(include_str!("input.txt")), 1597);
     }
 }
