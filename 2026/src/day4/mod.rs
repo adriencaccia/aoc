@@ -1,39 +1,8 @@
-fn min_pattern_len(line: &[u8]) -> u32 {
-    let mut colors: Vec<u8> = line.iter().copied().filter(|&byte| byte != b'?').collect();
-    colors.sort_unstable();
-    colors.dedup();
-    if colors.is_empty() {
-        return 1;
-    }
-    let unknowns: Vec<usize> = (0..line.len())
-        .filter(|&index| line[index] == b'?')
-        .collect();
-    let assignments = colors.len().pow(unknowns.len() as u32);
-    let mut filled = line.to_vec();
-    for len in colors.len()..=line.len() {
-        for assignment in 0..assignments {
-            let mut rest = assignment;
-            for &index in &unknowns {
-                filled[index] = colors[rest % colors.len()];
-                rest /= colors.len();
-            }
-            if (0..line.len()).all(|index| filled[index] == filled[index % len]) {
-                return len as u32;
-            }
-        }
-    }
-    unreachable!("no pattern found for {}", String::from_utf8_lossy(line))
-}
-
-pub fn part1(input: &str) -> u32 {
-    input
-        .lines()
-        .map(|line| min_pattern_len(line.as_bytes()))
-        .sum()
-}
-
-fn fits_pattern_len(barcode: &[u8], len: usize) -> bool {
-    let mut pattern = barcode[..len].to_vec();
+/// Whether repeating some pattern of `len` colors produces `barcode`, filling the pattern's `?`
+/// with the colors met in later repetitions; `pattern` is a scratch buffer
+fn fits_pattern_len(barcode: &[u8], len: usize, pattern: &mut Vec<u8>) -> bool {
+    pattern.clear();
+    pattern.extend_from_slice(&barcode[..len]);
     for block in barcode[len..].chunks(len) {
         for (slot, &color) in pattern.iter_mut().zip(block) {
             if color == b'?' {
@@ -49,11 +18,25 @@ fn fits_pattern_len(barcode: &[u8], len: usize) -> bool {
     true
 }
 
+fn shortest_pattern_len(barcode: &[u8], pattern: &mut Vec<u8>) -> u32 {
+    (1..=barcode.len())
+        .find(|&len| fits_pattern_len(barcode, len, pattern))
+        .unwrap() as u32
+}
+
+pub fn part1(input: &str) -> u32 {
+    let mut pattern = Vec::with_capacity(8);
+    input
+        .as_bytes()
+        .split(|&byte| byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| shortest_pattern_len(line, &mut pattern))
+        .sum()
+}
+
 pub fn part2(input: &str) -> u32 {
     let barcode: Vec<u8> = input.bytes().filter(|&byte| byte != b'\n').collect();
-    (1..=barcode.len())
-        .find(|&len| fits_pattern_len(&barcode, len))
-        .unwrap() as u32
+    shortest_pattern_len(&barcode, &mut Vec::with_capacity(barcode.len()))
 }
 
 #[cfg(test)]
