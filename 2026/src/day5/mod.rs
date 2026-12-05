@@ -90,8 +90,31 @@ pub fn part1(input: &str) -> u64 {
     reachable.into_iter().sum()
 }
 
+// The screen shows at most four digits
+const SCREEN_VALUES: usize = 10_000;
+
 pub fn part2(input: &str) -> u64 {
-    0
+    let buttons = parse(input);
+    let mut reached = [false; SCREEN_VALUES];
+    reached[0] = true;
+    let mut frontier = vec![0];
+    let mut next = Vec::new();
+    while !frontier.is_empty() {
+        for &value in &frontier {
+            for &button in &buttons {
+                let pressed = press(value, button);
+                if (pressed as usize) < SCREEN_VALUES && !reached[pressed as usize] {
+                    reached[pressed as usize] = true;
+                    next.push(pressed);
+                }
+            }
+        }
+        std::mem::swap(&mut frontier, &mut next);
+        next.clear();
+    }
+    (0..SCREEN_VALUES as u64)
+        .filter(|&value| reached[value as usize])
+        .sum()
 }
 
 #[cfg(test)]
@@ -132,11 +155,11 @@ mod tests {
 
     #[test]
     fn test_example_part2() {
-        assert_eq!(part2(EXAMPLE_INPUT), 0);
+        assert_eq!(part2(EXAMPLE_INPUT), 35332647);
     }
 
     #[test]
     fn test_part2() {
-        assert_eq!(part2(include_str!("input.txt")), 0);
+        assert_eq!(part2(include_str!("input.txt")), 39567867);
     }
 }
