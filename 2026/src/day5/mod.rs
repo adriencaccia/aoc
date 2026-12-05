@@ -2,7 +2,8 @@ use rustc_hash::FxHashSet;
 
 #[derive(Clone, Copy)]
 enum Button {
-    Append(u64),
+    // The number to append and 10 to the power of its digit count
+    Append(u64, u64),
     Multiply(u64),
     Divide(u64),
     Replace(u8, u8),
@@ -27,7 +28,7 @@ fn parse(input: &str) -> Vec<Button> {
             [b'*', number @ ..] => Button::Multiply(parse_number(number)),
             [b'/', number @ ..] => Button::Divide(parse_number(number)),
             [from, b'-', b'>', to] => Button::Replace(from - b'0', to - b'0'),
-            number => Button::Append(parse_number(number)),
+            number => Button::Append(parse_number(number), 10u64.pow(number.len() as u32)),
         })
         .collect()
 }
@@ -50,18 +51,8 @@ fn map_digits(mut value: u64, from_base: u64, to_base: u64, map: impl Fn(u64) ->
 #[inline(never)]
 fn press(value: u64, button: Button) -> u64 {
     match button {
-        Button::Append(number) if value == 0 => number,
-        Button::Append(number) => {
-            let mut shifted = value;
-            let mut rest = number;
-            loop {
-                shifted *= 10;
-                rest /= 10;
-                if rest == 0 {
-                    break shifted + number;
-                }
-            }
-        }
+        Button::Append(number, _) if value == 0 => number,
+        Button::Append(number, scale) => value * scale + number,
         Button::Multiply(number) => value * number,
         Button::Divide(number) => value / number,
         Button::Replace(from, to) => map_digits(value, 10, 10, |digit| {
@@ -151,8 +142,8 @@ mod tests {
 
     #[test]
     fn test_press() {
-        assert_eq!(press(0, Button::Append(3)), 3);
-        assert_eq!(press(3, Button::Append(3)), 33);
+        assert_eq!(press(0, Button::Append(3, 10)), 3);
+        assert_eq!(press(3, Button::Append(3, 10)), 33);
         assert_eq!(press(0, Button::Multiply(11)), 0);
         assert_eq!(press(123, Button::Multiply(11)), 1353);
         assert_eq!(press(118, Button::Divide(7)), 16);
