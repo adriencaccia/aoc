@@ -1,4 +1,3 @@
-use itertools::Itertools;
 use rustc_hash::FxHashSet;
 
 #[derive(Clone, Copy)]
@@ -47,6 +46,8 @@ fn map_digits(mut value: u64, from_base: u64, to_base: u64, map: impl Fn(u64) ->
     }
 }
 
+// Kept out of the search loop: inlining it there measured slower
+#[inline(never)]
 fn press(value: u64, button: Button) -> u64 {
     match button {
         Button::Append(number) if value == 0 => number,
@@ -75,36 +76,25 @@ fn press(value: u64, button: Button) -> u64 {
     }
 }
 
-pub fn part1(input: &str) -> u64 {
-    let buttons = parse(input);
-    let mut reachable = FxHashSet::default();
-    for presses in 0..=3 {
-        for sequence in std::iter::repeat_n(buttons.iter(), presses).multi_cartesian_product() {
-            reachable.insert(
-                sequence
-                    .into_iter()
-                    .fold(0, |value, &button| press(value, button)),
-            );
+/// Breadth-first search from `start`, at most `rounds` presses deep; `visit` marks a pressed
+/// value as reached and returns it, as stored in the frontier, when it is new
+fn search<T: Copy + Into<u64>>(
+    buttons: &[Button],
+    start: T,
+    rounds: usize,
+    capacity: usize,
+    mut visit: impl FnMut(u64) -> Option<T>,
+) {
+    let mut frontier = Vec::with_capacity(capacity);
+    frontier.push(start);
+    let mut next = Vec::with_capacity(capacity);
+    for _ in 0..rounds {
+        if frontier.is_empty() {
+            break;
         }
-    }
-    reachable.into_iter().sum()
-}
-
-// The screen shows at most four digits
-const SCREEN_VALUES: usize = 10_000;
-
-pub fn part2(input: &str) -> u64 {
-    let buttons = parse(input);
-    let mut reached = [false; SCREEN_VALUES];
-    reached[0] = true;
-    let mut frontier = vec![0];
-    let mut next = Vec::new();
-    while !frontier.is_empty() {
         for &value in &frontier {
-            for &button in &buttons {
-                let pressed = press(value, button);
-                if (pressed as usize) < SCREEN_VALUES && !reached[pressed as usize] {
-                    reached[pressed as usize] = true;
+            for &button in buttons {
+                if let Some(pressed) = visit(press(value.into(), button)) {
                     next.push(pressed);
                 }
             }
@@ -112,9 +102,42 @@ pub fn part2(input: &str) -> u64 {
         std::mem::swap(&mut frontier, &mut next);
         next.clear();
     }
-    (0..SCREEN_VALUES as u64)
-        .filter(|&value| reached[value as usize])
-        .sum()
+}
+
+pub fn part1(input: &str) -> u64 {
+    let buttons = parse(input);
+    let mut reached = FxHashSet::default();
+    reached.insert(0);
+    search(&buttons, 0u64, 3, 1024, |value| {
+        reached.insert(value).then_some(value)
+    });
+    reached.into_iter().sum()
+}
+
+// The screen shows at most four digits
+const SCREEN_VALUES: usize = 10_000;
+
+pub fn part2(input: &str) -> u64 {
+    let buttons = parse(input);
+    let mut reached = [0u64; SCREEN_VALUES.div_ceil(64)];
+    reached[0] = 1;
+    search(&buttons, 0u16, usize::MAX, SCREEN_VALUES, |value| {
+        let index = value as usize;
+        if index >= SCREEN_VALUES || reached[index / 64] >> (index % 64) & 1 == 1 {
+            return None;
+        }
+        reached[index / 64] |= 1 << (index % 64);
+        Some(index as u16)
+    });
+    let mut sum = 0;
+    for (word_index, &word) in reached.iter().enumerate() {
+        let mut bits = word;
+        while bits != 0 {
+            sum += (word_index * 64) as u64 + bits.trailing_zeros() as u64;
+            bits &= bits - 1;
+        }
+    }
+    sum
 }
 
 #[cfg(test)]
