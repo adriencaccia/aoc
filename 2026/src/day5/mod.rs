@@ -127,25 +127,19 @@ const SCREEN_VALUES: usize = 10_000;
 
 pub fn part2(input: &str) -> u64 {
     let buttons = parse(input);
-    let mut reached = [0u64; SCREEN_VALUES.div_ceil(64)];
-    reached[0] = 1;
+    let mut reached = [false; SCREEN_VALUES];
+    reached[0] = true;
     search(&buttons, 0u16, usize::MAX, SCREEN_VALUES, |value| {
         let index = value as usize;
-        if index >= SCREEN_VALUES || reached[index / 64] >> (index % 64) & 1 == 1 {
+        if index >= SCREEN_VALUES || reached[index] {
             return None;
         }
-        reached[index / 64] |= 1 << (index % 64);
+        reached[index] = true;
         Some(index as u16)
     });
-    let mut sum = 0;
-    for (word_index, &word) in reached.iter().enumerate() {
-        let mut bits = word;
-        while bits != 0 {
-            sum += (word_index * 64) as u64 + bits.trailing_zeros() as u64;
-            bits &= bits - 1;
-        }
-    }
-    sum
+    (0..SCREEN_VALUES as u64)
+        .filter(|&value| reached[value as usize])
+        .sum()
 }
 
 #[cfg(test)]
