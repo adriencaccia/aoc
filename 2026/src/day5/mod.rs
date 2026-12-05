@@ -47,8 +47,7 @@ fn map_digits(mut value: u64, from_base: u64, to_base: u64, map: impl Fn(u64) ->
     }
 }
 
-// Kept out of the search loop: inlining it there measured slower
-#[inline(never)]
+#[inline(always)]
 fn press(value: u64, button: Button) -> u64 {
     match button {
         Button::Append(number, _) if value == 0 => number,
@@ -64,6 +63,20 @@ fn press(value: u64, button: Button) -> u64 {
         }),
         Button::Octal => map_digits(value, 8, 10, |digit| digit),
         Button::Backspace => value / 10,
+    }
+}
+
+#[inline(always)]
+fn press_all<T: Copy + Into<u64>>(
+    frontier: &[T],
+    next: &mut Vec<T>,
+    visit: &mut impl FnMut(u64) -> Option<T>,
+    button: Button,
+) {
+    for &value in frontier {
+        if let Some(pressed) = visit(press(value.into(), button)) {
+            next.push(pressed);
+        }
     }
 }
 
@@ -83,11 +96,15 @@ fn search<T: Copy + Into<u64>>(
         if frontier.is_empty() {
             break;
         }
-        for &value in &frontier {
-            for &button in buttons {
-                if let Some(pressed) = visit(press(value.into(), button)) {
-                    next.push(pressed);
-                }
+        for &button in buttons {
+            // One loop per kind of button, so the compiler can inline `press` with its match resolved
+            match button {
+                Button::Append(..) => press_all(&frontier, &mut next, &mut visit, button),
+                Button::Multiply(_) => press_all(&frontier, &mut next, &mut visit, button),
+                Button::Divide(_) => press_all(&frontier, &mut next, &mut visit, button),
+                Button::Replace(..) => press_all(&frontier, &mut next, &mut visit, button),
+                Button::Octal => press_all(&frontier, &mut next, &mut visit, button),
+                Button::Backspace => press_all(&frontier, &mut next, &mut visit, button),
             }
         }
         std::mem::swap(&mut frontier, &mut next);
