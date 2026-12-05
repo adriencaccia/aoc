@@ -16,7 +16,7 @@ The user solves each puzzle themselves and takes every decision: you implement a
 4. **Check the example**: put the statement's example in `EXAMPLE_INPUT`, assert its answer in `test_example_part<P>`, and run `cargo test -p rust-<year> day<N>::`.
 5. **Get the answer**: `cargo run --release -p rust-<year> -- -d <N>`.
 6. **Submit** only once the example test passes: `aoc submit -y <year> -d <N> <P> <answer>`. Quote AoC's verdict (right, wrong, too high or low, or wait). After a wrong answer, don't resubmit until the user says so.
-7. **Record it**: once AoC accepts the answer, assert it in `test_part<P>`, run the day's tests again, commit as `feat(<year>): day <N> part <P>` (or `feat(<year>): day <N>` once both parts are done), and push to `main`.
+7. **Record it**: once AoC accepts the answer, assert it in `test_part<P>`, run the day's tests again, commit as `feat(<year>): day <N> part <P>` (or `feat(<year>): day <N>` once both parts are done). Push to `main` only once both parts are done: CI benchmarks every part on `main`, so a pushed day with an unsolved part records a near-zero CodSpeed baseline for it.
 
 ## A new year
 
