@@ -288,4 +288,9 @@ mod tests {
             (9, 0)
         );
     }
+
+    #[test]
+    fn test_part2() {
+        assert_eq!(part2(include_str!("input.txt")), "19764,17662");
+    }
 }
