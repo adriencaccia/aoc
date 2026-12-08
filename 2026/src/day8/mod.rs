@@ -67,18 +67,19 @@ pub fn part1(input: &str) -> String {
     String::from_utf8(letters[parameters.password_start - 1..end].to_vec()).unwrap()
 }
 
+/// The letter at `position`, traced back through the steps until it lands in the seed
+fn letter_at(seed: &[u8], mut position: usize) -> char {
+    while position >= seed.len() {
+        position = source(seed.len(), position);
+    }
+    seed[position] as char
+}
+
 pub fn part2(input: &str) -> String {
     let parameters = parse(input);
-    // Any prefix works: every letter past it gets traced back into it
-    let (letters, len) = extend(parameters.seed, 1000);
     let start = parameters.password_start - 1 + 100_000_000_000_000;
     (start..start + parameters.password_length)
-        .map(|mut position| {
-            while position >= len {
-                position = source(parameters.seed.len(), position);
-            }
-            letters[position] as char
-        })
+        .map(|position| letter_at(parameters.seed, position))
         .collect()
 }
 
