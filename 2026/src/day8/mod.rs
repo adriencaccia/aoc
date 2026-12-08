@@ -24,14 +24,13 @@ fn parse(input: &str) -> Parameters<'_> {
     }
 }
 
-pub fn part1(input: &str) -> String {
-    let parameters = parse(input);
-    let end = parameters.password_start - 1 + parameters.password_length;
+/// The seed extended step by step until it holds at least `min_len` letters, and its length
+fn extend(seed: &[u8], min_len: usize) -> ([u8; 2000], usize) {
     let mut letters = [0u8; 2000];
-    let mut len = parameters.seed.len();
-    letters[..len].copy_from_slice(parameters.seed);
+    let mut len = seed.len();
+    letters[..len].copy_from_slice(seed);
     let mut step = 1;
-    while len < end {
+    while len < min_len {
         let start = step - 1;
         for index in (start..start + step).rev() {
             letters[len] = letters[index];
@@ -39,11 +38,48 @@ pub fn part1(input: &str) -> String {
         }
         step += 1;
     }
+    (letters, len)
+}
+
+/// Letters in the string before step `step` runs: the seed, then 1 + 2 + ... + (step - 1)
+fn length_before(seed_len: usize, step: usize) -> usize {
+    seed_len + step * (step - 1) / 2
+}
+
+/// The earlier position that the letter at `position` was copied from
+fn source(seed_len: usize, position: usize) -> usize {
+    // The step that wrote `position`: the last one starting at or before it
+    let mut step = (2 * (position - seed_len)).isqrt() + 1;
+    while length_before(seed_len, step) > position {
+        step -= 1;
+    }
+    while length_before(seed_len, step + 1) <= position {
+        step += 1;
+    }
+    // Step `step` appends the letters from `step - 1` to `2 * step - 2`, reversed
+    2 * step - 2 - (position - length_before(seed_len, step))
+}
+
+pub fn part1(input: &str) -> String {
+    let parameters = parse(input);
+    let end = parameters.password_start - 1 + parameters.password_length;
+    let (letters, _) = extend(parameters.seed, end);
     String::from_utf8(letters[parameters.password_start - 1..end].to_vec()).unwrap()
 }
 
-pub fn part2(input: &str) -> u32 {
-    0
+pub fn part2(input: &str) -> String {
+    let parameters = parse(input);
+    // Any prefix works: every letter past it gets traced back into it
+    let (letters, len) = extend(parameters.seed, 1000);
+    let start = parameters.password_start - 1 + 100_000_000_000_000;
+    (start..start + parameters.password_length)
+        .map(|mut position| {
+            while position >= len {
+                position = source(parameters.seed.len(), position);
+            }
+            letters[position] as char
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -69,11 +105,11 @@ mod tests {
 
     #[test]
     fn test_example_part2() {
-        assert_eq!(part2(EXAMPLE_INPUT), 0);
+        assert_eq!(part2(EXAMPLE_INPUT), "edebcaac");
     }
 
     #[test]
     fn test_part2() {
-        assert_eq!(part2(include_str!("input.txt")), 0);
+        assert_eq!(part2(include_str!("input.txt")), "vkpmshfdvkppdshf");
     }
 }
