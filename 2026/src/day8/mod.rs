@@ -24,23 +24,6 @@ fn parse(input: &str) -> Parameters<'_> {
     }
 }
 
-/// The seed extended step by step until it holds at least `min_len` letters, and its length
-fn extend(seed: &[u8], min_len: usize) -> ([u8; 2000], usize) {
-    let mut letters = [0u8; 2000];
-    let mut len = seed.len();
-    letters[..len].copy_from_slice(seed);
-    let mut step = 1;
-    while len < min_len {
-        let start = step - 1;
-        for index in (start..start + step).rev() {
-            letters[len] = letters[index];
-            len += 1;
-        }
-        step += 1;
-    }
-    (letters, len)
-}
-
 /// Letters in the string before step `step` runs: the seed, then 1 + 2 + ... + (step - 1)
 fn length_before(seed_len: usize, step: usize) -> usize {
     seed_len + step * (step - 1) / 2
@@ -60,13 +43,6 @@ fn source(seed_len: usize, position: usize) -> usize {
     2 * step - 2 - (position - length_before(seed_len, step))
 }
 
-pub fn part1(input: &str) -> String {
-    let parameters = parse(input);
-    let end = parameters.password_start - 1 + parameters.password_length;
-    let (letters, _) = extend(parameters.seed, end);
-    String::from_utf8(letters[parameters.password_start - 1..end].to_vec()).unwrap()
-}
-
 /// The letter at `position`, traced back through the steps until it lands in the seed
 fn letter_at(seed: &[u8], mut position: usize) -> char {
     while position >= seed.len() {
@@ -75,12 +51,21 @@ fn letter_at(seed: &[u8], mut position: usize) -> char {
     seed[position] as char
 }
 
-pub fn part2(input: &str) -> String {
+/// The password, `password_start` moved by `offset`
+fn password(input: &str, offset: usize) -> String {
     let parameters = parse(input);
-    let start = parameters.password_start - 1 + 100_000_000_000_000;
+    let start = parameters.password_start - 1 + offset;
     (start..start + parameters.password_length)
         .map(|position| letter_at(parameters.seed, position))
         .collect()
+}
+
+pub fn part1(input: &str) -> String {
+    password(input, 0)
+}
+
+pub fn part2(input: &str) -> String {
+    password(input, 100_000_000_000_000)
 }
 
 #[cfg(test)]
