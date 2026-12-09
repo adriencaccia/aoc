@@ -72,35 +72,36 @@ impl Board {
         ]
     }
 
-    /// Fills every damaged trace whose shape is forced, returning the ones left in grid order
-    fn deduce(&mut self) -> Vec<usize> {
-        // Damaged traces to check, each queued at most once at a time
-        let mut queue: Vec<usize> = (0..self.grid.len())
-            .filter(|&index| self.grid[index] == DAMAGED)
-            .collect();
-        let mut queued: Vec<bool> = self.grid.iter().map(|&tile| tile == DAMAGED).collect();
-        while let Some(index) = queue.pop() {
-            queued[index] = false;
-            let (must, can) = self.constraints(index);
-            let deduced = if must.count_ones() == 2 {
-                must
-            } else if can.count_ones() == 2 {
-                can
-            } else {
+    /// Fills every damaged trace whose shape is forced
+    fn deduce(&mut self) {
+        // Damaged neighbors of the traces just filled, which may now be forced too
+        let mut stack: Vec<u16> = Vec::new();
+        for start in 0..self.grid.len() {
+            if self.grid[start] != DAMAGED {
                 continue;
-            };
-            self.grid[index] = deduced;
-            // Only the damaged neighbors can learn something from this tile
-            for (_, _, neighbor) in self.neighbors(index) {
-                if self.grid[neighbor] == DAMAGED && !queued[neighbor] {
-                    queued[neighbor] = true;
-                    queue.push(neighbor);
+            }
+            stack.push(start as u16);
+            while let Some(index) = stack.pop() {
+                let index = index as usize;
+                if self.grid[index] != DAMAGED {
+                    continue;
+                }
+                let (must, can) = self.constraints(index);
+                let deduced = if must.count_ones() == 2 {
+                    must
+                } else if can.count_ones() == 2 {
+                    can
+                } else {
+                    continue;
+                };
+                self.grid[index] = deduced;
+                for (_, _, neighbor) in self.neighbors(index) {
+                    if self.grid[neighbor] == DAMAGED {
+                        stack.push(neighbor as u16);
+                    }
                 }
             }
         }
-        (0..self.grid.len())
-            .filter(|&index| self.grid[index] == DAMAGED)
-            .collect()
     }
 
     /// The sides a trace at `index` must connect, because a neighboring trace points into it,
@@ -313,7 +314,10 @@ pub fn part1(input: &str) -> u64 {
 
 pub fn part2(input: &str) -> u64 {
     let mut board = Board::parse(input);
-    let damaged = board.deduce();
+    board.deduce();
+    let damaged: Vec<usize> = (0..board.grid.len())
+        .filter(|&index| board.grid[index] == DAMAGED)
+        .collect();
     let mut paths = Paths::new(&board);
     assert!(
         board.backtrack(&mut paths, &damaged),
