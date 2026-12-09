@@ -22,6 +22,9 @@ jobs:
 
       - name: Setup rust toolchain, cache and cargo-codspeed binary
         uses: moonrepo/setup-rust@v1
+        env:
+          # cargo-binstall queries GitHub releases: the token lifts it off the anonymous rate limit
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           cache-target: release
           bins: cargo-codspeed, aoc-cli
