@@ -134,9 +134,11 @@ impl Board {
     /// Fills the damaged neighbors of `index` that are now forced, and theirs in turn, logging
     /// each filled index; false on a tile left without a shape or on a loop leaving traces out
     fn propagate(&mut self, paths: &mut Paths, index: usize, filled: &mut Vec<u16>) -> bool {
-        let mut stack = vec![index as u16];
-        while let Some(index) = stack.pop() {
-            for (_, _, neighbor) in self.neighbors(index as usize) {
+        // The traces filled by this call whose neighbors are still to check
+        let mut next = filled.len();
+        let mut index = index;
+        loop {
+            for (_, _, neighbor) in self.neighbors(index) {
                 if self.grid[neighbor] != DAMAGED {
                     continue;
                 }
@@ -156,10 +158,13 @@ impl Board {
                 if !paths.place(self, neighbor) {
                     return false;
                 }
-                stack.push(neighbor as u16);
             }
+            let Some(&forced) = filled.get(next) else {
+                return true;
+            };
+            index = forced as usize;
+            next += 1;
         }
-        true
     }
 
     /// Tries every fitting shape for `damaged[0]`, then the rest, undoing on dead ends and on
