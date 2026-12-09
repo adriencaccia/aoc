@@ -162,32 +162,43 @@ impl Board {
     }
 }
 
+// A tile ending an open path: the tile at its other end, and the path's tile count. u16 is enough
+// for the input's 142 by 142 bordered grid and keeps the entries small
+#[derive(Clone, Copy)]
+struct End {
+    other: u16,
+    length: u16,
+}
+
 /// The open paths of traces, by their ends: placing a trace extends, joins or closes them
 struct Paths {
-    // For each tile ending an open path: the tile at its other end, and the path's tile count
-    other_end: Vec<u32>,
-    length: Vec<u32>,
-    // Entries to restore when backtracking: index, previous other end, previous length
-    undo_log: Vec<(u32, u32, u32)>,
+    ends: Vec<End>,
+    // Entries to restore when backtracking: index and previous value
+    undo_log: Vec<(u16, End)>,
     // Tiles the single loop has to go through
-    trace_count: u32,
+    trace_count: u16,
 }
 
 impl Paths {
     fn new(board: &Board) -> Self {
         let mut paths = Self {
-            other_end: vec![u32::MAX; board.grid.len()],
-            length: vec![0; board.grid.len()],
+            ends: vec![
+                End {
+                    other: u16::MAX,
+                    length: 0,
+                };
+                board.grid.len()
+            ],
             undo_log: Vec::new(),
             trace_count: board
                 .grid
                 .iter()
                 .filter(|&&tile| tile & (SIDES | DAMAGED) != 0)
-                .count() as u32,
+                .count() as u16,
         };
         for start in 0..board.grid.len() {
             let sides = board.grid[start];
-            if sides & SIDES == 0 || paths.other_end[start] != u32::MAX {
+            if sides & SIDES == 0 || paths.ends[start].other != u16::MAX {
                 continue;
             }
             // Only a trace pointing into a damaged tile ends an open path
@@ -214,19 +225,24 @@ impl Paths {
             {
                 (previous, current, length) = (current, next, length + 1);
             }
-            paths.other_end[start] = current as u32;
-            paths.other_end[current] = start as u32;
-            paths.length[start] = length;
-            paths.length[current] = length;
+            paths.ends[start] = End {
+                other: current as u16,
+                length,
+            };
+            paths.ends[current] = End {
+                other: start as u16,
+                length,
+            };
         }
         paths
     }
 
-    fn set(&mut self, index: usize, other_end: usize, length: u32) {
-        self.undo_log
-            .push((index as u32, self.other_end[index], self.length[index]));
-        self.other_end[index] = other_end as u32;
-        self.length[index] = length;
+    fn set(&mut self, index: usize, other: usize, length: u16) {
+        self.undo_log.push((index as u16, self.ends[index]));
+        self.ends[index] = End {
+            other: other as u16,
+            length,
+        };
     }
 
     /// Records the trace just placed at `index`; false if it closes, or forces a damaged trace to
@@ -244,21 +260,21 @@ impl Paths {
                 return true;
             }
             (Some(end), None) => {
-                let far = self.other_end[end] as usize;
-                let length = self.length[end] + 1;
+                let far = self.ends[end].other as usize;
+                let length = self.ends[end].length + 1;
                 self.set(index, far, length);
                 self.set(far, index, length);
                 (index, far, length)
             }
             (Some(first), Some(second)) => {
                 let (far_first, far_second) = (
-                    self.other_end[first] as usize,
-                    self.other_end[second] as usize,
+                    self.ends[first].other as usize,
+                    self.ends[second].other as usize,
                 );
                 if far_first == second {
-                    return self.length[first] + 1 == self.trace_count;
+                    return self.ends[first].length + 1 == self.trace_count;
                 }
-                let length = self.length[first] + self.length[second] + 1;
+                let length = self.ends[first].length + self.ends[second].length + 1;
                 self.set(far_first, far_second, length);
                 self.set(far_second, far_first, length);
                 (far_first, far_second, length)
@@ -283,9 +299,8 @@ impl Paths {
     }
 
     fn undo(&mut self, mark: usize) {
-        for (index, other_end, length) in self.undo_log.drain(mark..).rev() {
-            self.other_end[index as usize] = other_end;
-            self.length[index as usize] = length;
+        for (index, end) in self.undo_log.drain(mark..).rev() {
+            self.ends[index as usize] = end;
         }
     }
 }
