@@ -2,9 +2,11 @@ const UP: u8 = 1;
 const RIGHT: u8 = 2;
 const DOWN: u8 = 4;
 const LEFT: u8 = 8;
+// A damaged trace; obstructions and the border around the board are 0, connecting nowhere
+const DAMAGED: u8 = 16;
 
-/// The sides a tile connects to
-fn connections(tile: u8) -> u8 {
+/// The sides a tile connects to, or `DAMAGED`
+fn tile_mask(tile: u8) -> u8 {
     match tile {
         b'|' => UP | DOWN,
         b'-' => LEFT | RIGHT,
@@ -12,76 +14,67 @@ fn connections(tile: u8) -> u8 {
         b'7' => DOWN | LEFT,
         b'L' => UP | RIGHT,
         b'J' => UP | LEFT,
+        b'.' => DAMAGED,
         _ => 0,
     }
 }
 
-fn shape(sides: u8) -> u8 {
-    match sides {
-        s if s == UP | DOWN => b'|',
-        s if s == LEFT | RIGHT => b'-',
-        s if s == DOWN | RIGHT => b'F',
-        s if s == DOWN | LEFT => b'7',
-        s if s == UP | RIGHT => b'L',
-        s if s == UP | LEFT => b'J',
-        _ => unreachable!(),
-    }
-}
+// Base print time of each trace, indexed by the sides it connects
+const BASE_PRINT_TIME: [u64; 16] = {
+    let mut times = [0; 16];
+    times[(UP | DOWN) as usize] = 2;
+    times[(LEFT | RIGHT) as usize] = 3;
+    times[(DOWN | RIGHT) as usize] = 5;
+    times[(DOWN | LEFT) as usize] = 7;
+    times[(UP | RIGHT) as usize] = 11;
+    times[(UP | LEFT) as usize] = 13;
+    times
+};
 
-fn base_print_time(tile: u8) -> u64 {
-    match tile {
-        b'|' => 2,
-        b'-' => 3,
-        b'F' => 5,
-        b'7' => 7,
-        b'L' => 11,
-        b'J' => 13,
-        _ => 0,
-    }
-}
+const SHAPES: [u8; 6] = [
+    UP | DOWN,
+    LEFT | RIGHT,
+    DOWN | RIGHT,
+    DOWN | LEFT,
+    UP | RIGHT,
+    UP | LEFT,
+];
 
 struct Board {
+    // Each tile's mask, with a blocked border so that every tile has 4 neighbors
     grid: Vec<u8>,
-    width: usize,
-    height: usize,
+    stride: usize,
 }
 
 impl Board {
     fn parse(input: &str) -> Self {
         let bytes = input.as_bytes();
         let width = bytes.iter().position(|&byte| byte == b'\n').unwrap();
-        let grid: Vec<u8> = bytes
-            .iter()
-            .copied()
-            .filter(|&byte| byte != b'\n')
-            .collect();
-        let height = grid.len() / width;
-        Self {
-            grid,
-            width,
-            height,
+        let height = bytes.len().div_ceil(width + 1);
+        let stride = width + 2;
+        let mut grid = vec![0; stride * (height + 2)];
+        for (row, line) in bytes.chunks(width + 1).enumerate() {
+            for (col, &tile) in line[..width].iter().enumerate() {
+                grid[(row + 1) * stride + col + 1] = tile_mask(tile);
+            }
         }
+        Self { grid, stride }
     }
 
-    /// For each side of `index`: the side, the neighbor's side facing back, and the neighbor
-    fn neighbors(&self, index: usize) -> [(u8, u8, Option<usize>); 4] {
-        let (row, col) = (index / self.width, index % self.width);
+    /// For each side of a tile: the side, the neighbor's side facing back, and the neighbor
+    fn neighbors(&self, index: usize) -> [(u8, u8, usize); 4] {
         [
-            (UP, DOWN, (row > 0).then(|| index - self.width)),
-            (
-                DOWN,
-                UP,
-                (row + 1 < self.height).then(|| index + self.width),
-            ),
-            (LEFT, RIGHT, (col > 0).then(|| index - 1)),
-            (RIGHT, LEFT, (col + 1 < self.width).then(|| index + 1)),
+            (UP, DOWN, index - self.stride),
+            (DOWN, UP, index + self.stride),
+            (LEFT, RIGHT, index - 1),
+            (RIGHT, LEFT, index + 1),
         ]
     }
 
     /// Fills every damaged trace whose shape is forced, returning the ones left
     fn deduce(&mut self) -> Vec<usize> {
         let mut damaged: Vec<usize> = (0..self.grid.len())
-            .filter(|&index| self.grid[index] == b'.')
+            .filter(|&index| self.grid[index] == DAMAGED)
             .collect();
         loop {
             let mut filled = false;
@@ -90,14 +83,11 @@ impl Board {
                 let mut sides = 0;
                 let mut pointed = 0;
                 for (side, opposite, neighbor) in self.neighbors(index) {
-                    let Some(neighbor) = neighbor else {
-                        continue;
-                    };
                     let tile = self.grid[neighbor];
-                    if connections(tile) & opposite != 0 {
+                    if tile & opposite != 0 {
                         pointed |= side;
                         sides |= side;
-                    } else if tile == b'.' {
+                    } else if tile == DAMAGED {
                         sides |= side;
                     }
                 }
@@ -108,7 +98,7 @@ impl Board {
                 } else {
                     return true;
                 };
-                self.grid[index] = shape(deduced);
+                self.grid[index] = deduced;
                 filled = true;
                 false
             });
@@ -118,27 +108,21 @@ impl Board {
         }
     }
 
-    /// Whether `tile` at `index` agrees with every neighbor already known
-    fn fits(&self, index: usize, tile: u8) -> bool {
-        let sides = connections(tile);
+    /// Whether a trace connecting `sides` at `index` agrees with every neighbor already known
+    fn fits(&self, index: usize, sides: u8) -> bool {
         self.neighbors(index)
             .into_iter()
-            .all(|(side, opposite, neighbor)| match neighbor {
-                None => sides & side == 0,
-                Some(neighbor) => match self.grid[neighbor] {
-                    b'.' => true,
-                    neighbor_tile => {
-                        (sides & side != 0) == (connections(neighbor_tile) & opposite != 0)
-                    }
-                },
+            .all(|(side, opposite, neighbor)| match self.grid[neighbor] {
+                DAMAGED => true,
+                tile => (sides & side != 0) == (tile & opposite != 0),
             })
     }
 
     /// The neighbor of `index` on `side`
     fn step(&self, index: usize, side: u8) -> usize {
         match side {
-            UP => index - self.width,
-            DOWN => index + self.width,
+            UP => index - self.stride,
+            DOWN => index + self.stride,
             LEFT => index - 1,
             _ => index + 1,
         }
@@ -146,22 +130,22 @@ impl Board {
 
     /// Whether the tile at `index` closed a loop that leaves out some of the `trace_count` traces
     fn closes_short_loop(&self, index: usize, trace_count: usize) -> bool {
-        let sides = connections(self.grid[index]);
+        let sides = self.grid[index];
         let ends = [UP, DOWN, LEFT, RIGHT]
             .into_iter()
             .filter(|&side| sides & side != 0)
             .map(|side| self.step(index, side));
         // Only a tile joining two traces can close a loop
-        if ends.clone().any(|end| self.grid[end] == b'.') {
+        if ends.clone().any(|end| self.grid[end] == DAMAGED) {
             return false;
         }
         let (mut previous, mut current) = (index, ends.min().unwrap());
         let mut length = 1;
         while current != index {
-            if self.grid[current] == b'.' {
+            if self.grid[current] == DAMAGED {
                 return false;
             }
-            let current_sides = connections(self.grid[current]);
+            let current_sides = self.grid[current];
             let next = [UP, DOWN, LEFT, RIGHT]
                 .into_iter()
                 .filter(|&side| current_sides & side != 0)
@@ -180,24 +164,25 @@ impl Board {
         let Some((&index, rest)) = damaged.split_first() else {
             return true;
         };
-        for tile in [b'|', b'-', b'F', b'7', b'L', b'J'] {
-            if self.fits(index, tile) {
-                self.grid[index] = tile;
+        for sides in SHAPES {
+            if self.fits(index, sides) {
+                self.grid[index] = sides;
                 if !self.closes_short_loop(index, trace_count) && self.backtrack(rest, trace_count)
                 {
                     return true;
                 }
             }
         }
-        self.grid[index] = b'.';
+        self.grid[index] = DAMAGED;
         false
     }
 
     fn print_time(&self) -> u64 {
         (0..self.grid.len())
             .map(|index| {
-                let (row, col) = (index / self.width, index % self.width);
-                base_print_time(self.grid[index]) * (1 + row as u64 + 1000 * col as u64)
+                let (row, col) = (index / self.stride, index % self.stride);
+                BASE_PRINT_TIME[self.grid[index] as usize & 15]
+                    * (row as u64 + 1000 * (col as u64).saturating_sub(1))
             })
             .sum()
     }
@@ -212,7 +197,11 @@ pub fn part1(input: &str) -> u64 {
 pub fn part2(input: &str) -> u64 {
     let mut board = Board::parse(input);
     let damaged = board.deduce();
-    let trace_count = board.grid.iter().filter(|&&tile| tile != b'#').count();
+    let trace_count = board
+        .grid
+        .iter()
+        .filter(|&&tile| tile & (UP | DOWN | LEFT | RIGHT | DAMAGED) != 0)
+        .count();
     assert!(
         board.backtrack(&damaged, trace_count),
         "no way to fill the damaged traces"
