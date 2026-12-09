@@ -81,22 +81,11 @@ impl Board {
         let mut queued: Vec<bool> = self.grid.iter().map(|&tile| tile == DAMAGED).collect();
         while let Some(index) = queue.pop() {
             queued[index] = false;
-            // Sides that can connect, and the ones a neighboring trace already points into
-            let mut sides = 0;
-            let mut pointed = 0;
-            for (side, opposite, neighbor) in self.neighbors(index) {
-                let tile = self.grid[neighbor];
-                if tile & opposite != 0 {
-                    pointed |= side;
-                    sides |= side;
-                } else if tile == DAMAGED {
-                    sides |= side;
-                }
-            }
-            let deduced = if pointed.count_ones() == 2 {
-                pointed
-            } else if sides.count_ones() == 2 {
-                sides
+            let (must, can) = self.constraints(index);
+            let deduced = if must.count_ones() == 2 {
+                must
+            } else if can.count_ones() == 2 {
+                can
             } else {
                 continue;
             };
@@ -114,14 +103,20 @@ impl Board {
             .collect()
     }
 
-    /// Whether a trace connecting `sides` at `index` agrees with every neighbor already known
-    fn fits(&self, index: usize, sides: u8) -> bool {
-        self.neighbors(index)
-            .into_iter()
-            .all(|(side, opposite, neighbor)| match self.grid[neighbor] {
-                DAMAGED => true,
-                tile => (sides & side != 0) == (tile & opposite != 0),
-            })
+    /// The sides a trace at `index` must connect, because a neighboring trace points into it,
+    /// and the sides it can connect: those, plus the ones facing damaged traces
+    fn constraints(&self, index: usize) -> (u8, u8) {
+        let (mut must, mut can) = (0, 0);
+        for (side, opposite, neighbor) in self.neighbors(index) {
+            let tile = self.grid[neighbor];
+            if tile & opposite != 0 {
+                must |= side;
+                can |= side;
+            } else if tile == DAMAGED {
+                can |= side;
+            }
+        }
+        (must, can)
     }
 
     /// Tries every fitting shape for `damaged[0]`, then the rest, undoing on dead ends and on
@@ -130,8 +125,9 @@ impl Board {
         let Some((&index, rest)) = damaged.split_first() else {
             return true;
         };
+        let (must, can) = self.constraints(index);
         for sides in SHAPES {
-            if self.fits(index, sides) {
+            if sides & must == must && sides & !can == 0 {
                 self.grid[index] = sides;
                 let mark = paths.undo_log.len();
                 if paths.place(self, index) && self.backtrack(paths, rest) {
