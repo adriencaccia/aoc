@@ -199,11 +199,14 @@ impl Board {
     }
 
     fn print_time(&self) -> u64 {
-        (0..self.grid.len())
-            .map(|index| {
-                let (row, col) = (index / self.stride, index % self.stride);
-                BASE_PRINT_TIME[(self.grid[index] & SIDES) as usize]
-                    * (row as u64 + 1000 * (col as u64).saturating_sub(1))
+        // Row and column count from 1 inside the border, so `row` is already 1 plus the row index
+        self.grid
+            .chunks(self.stride)
+            .enumerate()
+            .flat_map(|(row, line)| {
+                line.iter().enumerate().skip(1).map(move |(col, &tile)| {
+                    BASE_PRINT_TIME[(tile & SIDES) as usize] * (row + 1000 * (col - 1)) as u64
+                })
             })
             .sum()
     }
