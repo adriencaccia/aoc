@@ -30,6 +30,7 @@ fn run_day(day: u8) {
         6 => run_day!(6, day6),
         7 => run_day!(7, day7),
         8 => run_day!(8, day8),
+        9 => run_day!(9, day9),
         _ => Default::default(),
     };
 }
