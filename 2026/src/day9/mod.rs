@@ -131,21 +131,62 @@ impl Board {
         [pointed.next(), pointed.next()]
     }
 
+    /// Fills the damaged neighbors of `index` that are now forced, and theirs in turn, logging
+    /// each filled index; false on a tile left without a shape or on a loop leaving traces out
+    fn propagate(&mut self, paths: &mut Paths, index: usize, filled: &mut Vec<u16>) -> bool {
+        let mut stack = vec![index as u16];
+        while let Some(index) = stack.pop() {
+            for (_, _, neighbor) in self.neighbors(index as usize) {
+                if self.grid[neighbor] != DAMAGED {
+                    continue;
+                }
+                let (must, can) = self.constraints(neighbor);
+                if must.count_ones() > 2 || can.count_ones() < 2 {
+                    return false;
+                }
+                let deduced = if must.count_ones() == 2 {
+                    must
+                } else if can.count_ones() == 2 {
+                    can
+                } else {
+                    continue;
+                };
+                self.grid[neighbor] = deduced;
+                filled.push(neighbor as u16);
+                if !paths.place(self, neighbor) {
+                    return false;
+                }
+                stack.push(neighbor as u16);
+            }
+        }
+        true
+    }
+
     /// Tries every fitting shape for `damaged[0]`, then the rest, undoing on dead ends and on
     /// loops that leave traces out
-    fn backtrack(&mut self, paths: &mut Paths, damaged: &[usize]) -> bool {
+    fn backtrack(&mut self, paths: &mut Paths, damaged: &[usize], filled: &mut Vec<u16>) -> bool {
         let Some((&index, rest)) = damaged.split_first() else {
             return true;
         };
+        // Already forced by an earlier placement
+        if self.grid[index] != DAMAGED {
+            return self.backtrack(paths, rest, filled);
+        }
         let (must, can) = self.constraints(index);
         for sides in SHAPES {
             if sides & must == must && sides & !can == 0 {
                 self.grid[index] = sides;
-                let mark = paths.undo_log.len();
-                if paths.place(self, index) && self.backtrack(paths, rest) {
+                let (mark, filled_mark) = (paths.undo_log.len(), filled.len());
+                if paths.place(self, index)
+                    && self.propagate(paths, index, filled)
+                    && self.backtrack(paths, rest, filled)
+                {
                     return true;
                 }
                 paths.undo(mark);
+                for forced in filled.drain(filled_mark..) {
+                    self.grid[forced as usize] = DAMAGED;
+                }
             }
         }
         self.grid[index] = DAMAGED;
@@ -320,7 +361,7 @@ pub fn part2(input: &str) -> u64 {
         .collect();
     let mut paths = Paths::new(&board);
     assert!(
-        board.backtrack(&mut paths, &damaged),
+        board.backtrack(&mut paths, &damaged, &mut Vec::new()),
         "no way to fill the damaged traces"
     );
     board.print_time()
