@@ -2,6 +2,7 @@ const UP: u8 = 1;
 const RIGHT: u8 = 2;
 const DOWN: u8 = 4;
 const LEFT: u8 = 8;
+const SIDES: u8 = UP | RIGHT | DOWN | LEFT;
 // A damaged trace; obstructions and the border around the board are 0, connecting nowhere
 const DAMAGED: u8 = 16;
 
@@ -123,59 +124,20 @@ impl Board {
             })
     }
 
-    /// The neighbor of `index` on `side`
-    fn step(&self, index: usize, side: u8) -> usize {
-        match side {
-            UP => index - self.stride,
-            DOWN => index + self.stride,
-            LEFT => index - 1,
-            _ => index + 1,
-        }
-    }
-
-    /// Whether the tile at `index` closed a loop that leaves out some of the `trace_count` traces
-    fn closes_short_loop(&self, index: usize, trace_count: usize) -> bool {
-        let sides = self.grid[index];
-        let ends = [UP, DOWN, LEFT, RIGHT]
-            .into_iter()
-            .filter(|&side| sides & side != 0)
-            .map(|side| self.step(index, side));
-        // Only a tile joining two traces can close a loop
-        if ends.clone().any(|end| self.grid[end] == DAMAGED) {
-            return false;
-        }
-        let (mut previous, mut current) = (index, ends.min().unwrap());
-        let mut length = 1;
-        while current != index {
-            if self.grid[current] == DAMAGED {
-                return false;
-            }
-            let current_sides = self.grid[current];
-            let next = [UP, DOWN, LEFT, RIGHT]
-                .into_iter()
-                .filter(|&side| current_sides & side != 0)
-                .map(|side| self.step(current, side))
-                .find(|&next| next != previous)
-                .unwrap();
-            (previous, current) = (current, next);
-            length += 1;
-        }
-        length != trace_count
-    }
-
     /// Tries every fitting shape for `damaged[0]`, then the rest, undoing on dead ends and on
     /// loops that leave traces out
-    fn backtrack(&mut self, damaged: &[usize], trace_count: usize) -> bool {
+    fn backtrack(&mut self, paths: &mut Paths, damaged: &[usize]) -> bool {
         let Some((&index, rest)) = damaged.split_first() else {
             return true;
         };
         for sides in SHAPES {
             if self.fits(index, sides) {
                 self.grid[index] = sides;
-                if !self.closes_short_loop(index, trace_count) && self.backtrack(rest, trace_count)
-                {
+                let mark = paths.undo_log.len();
+                if paths.place(self, index) && self.backtrack(paths, rest) {
                     return true;
                 }
+                paths.undo(mark);
             }
         }
         self.grid[index] = DAMAGED;
@@ -186,10 +148,117 @@ impl Board {
         (0..self.grid.len())
             .map(|index| {
                 let (row, col) = (index / self.stride, index % self.stride);
-                BASE_PRINT_TIME[self.grid[index] as usize & 15]
+                BASE_PRINT_TIME[(self.grid[index] & SIDES) as usize]
                     * (row as u64 + 1000 * (col as u64).saturating_sub(1))
             })
             .sum()
+    }
+}
+
+/// The open paths of traces, by their ends: placing a trace extends, joins or closes them
+struct Paths {
+    // For each tile ending an open path: the tile at its other end, and the path's tile count
+    other_end: Vec<u32>,
+    length: Vec<u32>,
+    // Entries to restore when backtracking: index, previous other end, previous length
+    undo_log: Vec<(u32, u32, u32)>,
+    // Tiles the single loop has to go through
+    trace_count: u32,
+}
+
+impl Paths {
+    fn new(board: &Board) -> Self {
+        let mut paths = Self {
+            other_end: vec![u32::MAX; board.grid.len()],
+            length: vec![0; board.grid.len()],
+            undo_log: Vec::new(),
+            trace_count: board
+                .grid
+                .iter()
+                .filter(|&&tile| tile & (SIDES | DAMAGED) != 0)
+                .count() as u32,
+        };
+        for start in 0..board.grid.len() {
+            let sides = board.grid[start];
+            if sides & SIDES == 0 || paths.other_end[start] != u32::MAX {
+                continue;
+            }
+            // Only a trace pointing into a damaged tile ends an open path
+            let connected = board
+                .neighbors(start)
+                .into_iter()
+                .filter(|&(side, _, _)| sides & side != 0);
+            if !connected
+                .clone()
+                .any(|(_, _, neighbor)| board.grid[neighbor] == DAMAGED)
+            {
+                continue;
+            }
+            // Walk to the other end: the last trace reached through the traces it connects to
+            let (mut previous, mut current, mut length) = (usize::MAX, start, 1);
+            while let Some(next) = board
+                .neighbors(current)
+                .into_iter()
+                .filter(|&(side, _, neighbor)| {
+                    board.grid[current] & side != 0 && neighbor != previous
+                })
+                .map(|(_, _, neighbor)| neighbor)
+                .find(|&neighbor| board.grid[neighbor] != DAMAGED)
+            {
+                (previous, current, length) = (current, next, length + 1);
+            }
+            paths.other_end[start] = current as u32;
+            paths.other_end[current] = start as u32;
+            paths.length[start] = length;
+            paths.length[current] = length;
+        }
+        paths
+    }
+
+    fn set(&mut self, index: usize, other_end: usize, length: u32) {
+        self.undo_log
+            .push((index as u32, self.other_end[index], self.length[index]));
+        self.other_end[index] = other_end as u32;
+        self.length[index] = length;
+    }
+
+    /// Records the trace just placed at `index`; false if it closes a loop that leaves traces out
+    fn place(&mut self, board: &Board, index: usize) -> bool {
+        let sides = board.grid[index];
+        let mut ends = board
+            .neighbors(index)
+            .into_iter()
+            .filter(|&(side, _, neighbor)| sides & side != 0 && board.grid[neighbor] != DAMAGED)
+            .map(|(_, _, neighbor)| neighbor);
+        match (ends.next(), ends.next()) {
+            (None, _) => self.set(index, index, 1),
+            (Some(end), None) => {
+                let far = self.other_end[end] as usize;
+                let length = self.length[end] + 1;
+                self.set(index, far, length);
+                self.set(far, index, length);
+            }
+            (Some(first), Some(second)) => {
+                let (far_first, far_second) = (
+                    self.other_end[first] as usize,
+                    self.other_end[second] as usize,
+                );
+                if far_first == second {
+                    return self.length[first] + 1 == self.trace_count;
+                }
+                let length = self.length[first] + self.length[second] + 1;
+                self.set(far_first, far_second, length);
+                self.set(far_second, far_first, length);
+            }
+        }
+        true
+    }
+
+    fn undo(&mut self, mark: usize) {
+        for (index, other_end, length) in self.undo_log.drain(mark..).rev() {
+            self.other_end[index as usize] = other_end;
+            self.length[index as usize] = length;
+        }
     }
 }
 
@@ -202,13 +271,9 @@ pub fn part1(input: &str) -> u64 {
 pub fn part2(input: &str) -> u64 {
     let mut board = Board::parse(input);
     let damaged = board.deduce();
-    let trace_count = board
-        .grid
-        .iter()
-        .filter(|&&tile| tile & (UP | DOWN | LEFT | RIGHT | DAMAGED) != 0)
-        .count();
+    let mut paths = Paths::new(&board);
     assert!(
-        board.backtrack(&damaged, trace_count),
+        board.backtrack(&mut paths, &damaged),
         "no way to fill the damaged traces"
     );
     board.print_time()
