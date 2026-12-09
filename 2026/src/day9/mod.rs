@@ -264,8 +264,13 @@ impl Paths {
                 (far_first, far_second, length)
             }
         };
-        // Both ends pointing into the same damaged trace force it to close the loop
+        // Both ends pointing into the same damaged trace force it to close the loop; that needs
+        // the ends two steps apart
         length + 1 == self.trace_count
+            || !matches!(first_end.abs_diff(second_end), distance if distance == 2
+                || distance == 2 * board.stride
+                || distance == board.stride - 1
+                || distance == board.stride + 1)
             || !board
                 .damaged_pointed_by(first_end)
                 .into_iter()
