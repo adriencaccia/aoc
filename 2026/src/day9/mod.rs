@@ -71,41 +71,46 @@ impl Board {
         ]
     }
 
-    /// Fills every damaged trace whose shape is forced, returning the ones left
+    /// Fills every damaged trace whose shape is forced, returning the ones left in grid order
     fn deduce(&mut self) -> Vec<usize> {
-        let mut damaged: Vec<usize> = (0..self.grid.len())
+        // Damaged traces to check, each queued at most once at a time
+        let mut queue: Vec<usize> = (0..self.grid.len())
             .filter(|&index| self.grid[index] == DAMAGED)
             .collect();
-        loop {
-            let mut filled = false;
-            damaged.retain(|&index| {
-                // Sides that can connect, and the ones a neighboring trace already points into
-                let mut sides = 0;
-                let mut pointed = 0;
-                for (side, opposite, neighbor) in self.neighbors(index) {
-                    let tile = self.grid[neighbor];
-                    if tile & opposite != 0 {
-                        pointed |= side;
-                        sides |= side;
-                    } else if tile == DAMAGED {
-                        sides |= side;
-                    }
+        let mut queued: Vec<bool> = self.grid.iter().map(|&tile| tile == DAMAGED).collect();
+        while let Some(index) = queue.pop() {
+            queued[index] = false;
+            // Sides that can connect, and the ones a neighboring trace already points into
+            let mut sides = 0;
+            let mut pointed = 0;
+            for (side, opposite, neighbor) in self.neighbors(index) {
+                let tile = self.grid[neighbor];
+                if tile & opposite != 0 {
+                    pointed |= side;
+                    sides |= side;
+                } else if tile == DAMAGED {
+                    sides |= side;
                 }
-                let deduced = if pointed.count_ones() == 2 {
-                    pointed
-                } else if sides.count_ones() == 2 {
-                    sides
-                } else {
-                    return true;
-                };
-                self.grid[index] = deduced;
-                filled = true;
-                false
-            });
-            if !filled {
-                return damaged;
+            }
+            let deduced = if pointed.count_ones() == 2 {
+                pointed
+            } else if sides.count_ones() == 2 {
+                sides
+            } else {
+                continue;
+            };
+            self.grid[index] = deduced;
+            // Only the damaged neighbors can learn something from this tile
+            for (_, _, neighbor) in self.neighbors(index) {
+                if self.grid[neighbor] == DAMAGED && !queued[neighbor] {
+                    queued[neighbor] = true;
+                    queue.push(neighbor);
+                }
             }
         }
+        (0..self.grid.len())
+            .filter(|&index| self.grid[index] == DAMAGED)
+            .collect()
     }
 
     /// Whether a trace connecting `sides` at `index` agrees with every neighbor already known
