@@ -119,6 +119,17 @@ impl Board {
         (must, can)
     }
 
+    /// The damaged traces that the trace at `index` points into
+    fn damaged_pointed_by(&self, index: usize) -> [Option<usize>; 2] {
+        let sides = self.grid[index];
+        let mut pointed = self
+            .neighbors(index)
+            .into_iter()
+            .filter(|&(side, _, neighbor)| sides & side != 0 && self.grid[neighbor] == DAMAGED)
+            .map(|(_, _, neighbor)| neighbor);
+        [pointed.next(), pointed.next()]
+    }
+
     /// Tries every fitting shape for `damaged[0]`, then the rest, undoing on dead ends and on
     /// loops that leave traces out
     fn backtrack(&mut self, paths: &mut Paths, damaged: &[usize]) -> bool {
@@ -218,7 +229,8 @@ impl Paths {
         self.length[index] = length;
     }
 
-    /// Records the trace just placed at `index`; false if it closes a loop that leaves traces out
+    /// Records the trace just placed at `index`; false if it closes, or forces a damaged trace to
+    /// close, a loop that leaves traces out
     fn place(&mut self, board: &Board, index: usize) -> bool {
         let sides = board.grid[index];
         let mut ends = board
@@ -226,13 +238,17 @@ impl Paths {
             .into_iter()
             .filter(|&(side, _, neighbor)| sides & side != 0 && board.grid[neighbor] != DAMAGED)
             .map(|(_, _, neighbor)| neighbor);
-        match (ends.next(), ends.next()) {
-            (None, _) => self.set(index, index, 1),
+        let (first_end, second_end, length) = match (ends.next(), ends.next()) {
+            (None, _) => {
+                self.set(index, index, 1);
+                return true;
+            }
             (Some(end), None) => {
                 let far = self.other_end[end] as usize;
                 let length = self.length[end] + 1;
                 self.set(index, far, length);
                 self.set(far, index, length);
+                (index, far, length)
             }
             (Some(first), Some(second)) => {
                 let (far_first, far_second) = (
@@ -245,9 +261,20 @@ impl Paths {
                 let length = self.length[first] + self.length[second] + 1;
                 self.set(far_first, far_second, length);
                 self.set(far_second, far_first, length);
+                (far_first, far_second, length)
             }
-        }
-        true
+        };
+        // Both ends pointing into the same damaged trace force it to close the loop
+        length + 1 == self.trace_count
+            || !board
+                .damaged_pointed_by(first_end)
+                .into_iter()
+                .flatten()
+                .any(|damaged| {
+                    board
+                        .damaged_pointed_by(second_end)
+                        .contains(&Some(damaged))
+                })
     }
 
     fn undo(&mut self, mark: usize) {
