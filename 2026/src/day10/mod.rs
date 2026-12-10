@@ -65,90 +65,160 @@ pub fn part1(input: &str) -> u64 {
 // The most robots in a region
 const MAX_ROBOTS: usize = 12;
 
-type Robots = [u16; MAX_ROBOTS];
+/// A region's open tiles, numbered compartment by compartment: each compartment is walled in
+/// around one shelter and one robot
+struct Compartments {
+    // Tile number of each region byte, `u16::MAX` until numbered
+    numbers: [u16; MAX_REGION_BYTES],
+    // Region byte of each tile
+    bytes: Vec<u16>,
+    // Fewest moves from each tile to its compartment's shelter
+    distances: Vec<u16>,
+    // Tile reached from each tile by moving up, down, left and right
+    moves: Vec<[u16; 4]>,
+    // First tile of each compartment, then the tile count
+    firsts: Vec<u16>,
+    // Starting tile of each compartment's robot
+    robots: Vec<u16>,
+}
+
+impl Compartments {
+    fn new() -> Self {
+        Compartments {
+            numbers: [u16::MAX; MAX_REGION_BYTES],
+            bytes: Vec::with_capacity(MAX_REGION_BYTES),
+            distances: Vec::with_capacity(MAX_REGION_BYTES),
+            moves: Vec::with_capacity(MAX_REGION_BYTES),
+            firsts: Vec::with_capacity(MAX_ROBOTS + 1),
+            robots: Vec::with_capacity(MAX_ROBOTS),
+        }
+    }
+
+    /// Numbers the tiles of each compartment breadth first from its shelter
+    fn number(&mut self, region: &[u8]) {
+        let stride = region.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+        self.numbers[..region.len()].fill(u16::MAX);
+        self.bytes.clear();
+        self.distances.clear();
+        self.firsts.clear();
+        self.robots.clear();
+        for shelter in (0..region.len()).filter(|&byte| region[byte] == b'S') {
+            let first = self.bytes.len();
+            self.firsts.push(first as u16);
+            self.numbers[shelter] = first as u16;
+            self.bytes.push(shelter as u16);
+            self.distances.push(0);
+            let mut tile = first;
+            while let Some(&byte) = self.bytes.get(tile) {
+                let byte = byte as usize;
+                if region[byte] == b'@' {
+                    self.robots.push(tile as u16);
+                }
+                for neighbor in [byte - stride, byte + stride, byte - 1, byte + 1] {
+                    if region[neighbor] != b'#' && self.numbers[neighbor] == u16::MAX {
+                        self.numbers[neighbor] = self.bytes.len() as u16;
+                        self.bytes.push(neighbor as u16);
+                        self.distances.push(self.distances[tile] + 1);
+                    }
+                }
+                tile += 1;
+            }
+        }
+        self.firsts.push(self.bytes.len() as u16);
+        let numbers = &self.numbers;
+        self.moves.clear();
+        self.moves.extend(self.bytes.iter().map(|&byte| {
+            let byte = byte as usize;
+            [byte - stride, byte + stride, byte - 1, byte + 1].map(|neighbor| {
+                if region[neighbor] == b'#' {
+                    numbers[byte]
+                } else {
+                    numbers[neighbor]
+                }
+            })
+        }));
+    }
+}
+
+/// Where a robot's tile, counted from its compartment's first tile, sits in a packed state
+#[derive(Clone, Copy, Default)]
+struct Slot {
+    first: u16,
+    shift: u32,
+    mask: u64,
+}
 
 /// A* buffers, reused across regions
 struct Broadcast {
-    // Fewest moves from each tile to its nearest shelter
-    distances: [u16; MAX_REGION_BYTES],
-    queue: Vec<u16>,
-    fewest_moves: FxHashMap<Robots, u16>,
-    // States to expand, by fewest moves so far plus the farthest robot's distance
-    buckets: Vec<Vec<(u16, Robots)>>,
+    compartments: Compartments,
+    fewest_moves: FxHashMap<u64, u16>,
+    // States to expand, with their fewest moves so far, by those moves plus the farthest
+    // robot's distance
+    buckets: Vec<Vec<(u16, u64)>>,
 }
 
 impl Broadcast {
     fn fewest_instructions(&mut self, region: &[u8]) -> u64 {
-        let stride = region.iter().position(|&byte| byte == b'\n').unwrap() + 1;
-        self.distances.fill(u16::MAX);
-        self.queue.clear();
-        let mut start = [0; MAX_ROBOTS];
-        let mut robot_count = 0;
-        for (index, &byte) in region.iter().enumerate() {
-            match byte {
-                b'S' => {
-                    self.distances[index] = 0;
-                    self.queue.push(index as u16);
-                }
-                b'@' => {
-                    start[robot_count] = index as u16;
-                    robot_count += 1;
-                }
-                _ => {}
-            }
+        let compartments = &mut self.compartments;
+        compartments.number(region);
+        let robot_count = compartments.robots.len();
+        let mut slots = [Slot::default(); MAX_ROBOTS];
+        let mut start = 0;
+        let mut shift = 0;
+        for (robot, slot) in slots[..robot_count].iter_mut().enumerate() {
+            let first = compartments.firsts[robot];
+            let last = compartments.firsts[robot + 1] - first - 1;
+            let bits = u16::BITS - last.leading_zeros();
+            *slot = Slot {
+                first,
+                shift,
+                mask: (1 << bits) - 1,
+            };
+            start |= ((compartments.robots[robot] - first) as u64) << shift;
+            shift += bits;
         }
-        let mut head = 0;
-        while let Some(&index) = self.queue.get(head) {
-            head += 1;
-            let index = index as usize;
-            for neighbor in [index - stride, index + stride, index - 1, index + 1] {
-                if region[neighbor] != b'#' && self.distances[neighbor] == u16::MAX {
-                    self.distances[neighbor] = self.distances[index] + 1;
-                    self.queue.push(neighbor as u16);
-                }
-            }
-        }
+        let slots = &slots[..robot_count];
+        let distances = &compartments.distances;
+        let moves = &compartments.moves;
 
-        let distances = &self.distances;
-        let farthest = |robots: &Robots| {
-            robots[..robot_count]
-                .iter()
-                .map(|&robot| distances[robot as usize])
-                .max()
-                .unwrap()
-        };
         self.fewest_moves.clear();
         self.fewest_moves.insert(start, 0);
         self.buckets.iter_mut().for_each(Vec::clear);
-        let mut estimate = farthest(&start) as usize;
+        let mut estimate = compartments.robots[..robot_count]
+            .iter()
+            .map(|&tile| distances[tile as usize])
+            .max()
+            .unwrap() as usize;
         if self.buckets.len() <= estimate {
             self.buckets.resize_with(estimate + 1, Vec::new);
         }
         self.buckets[estimate].push((0, start));
         loop {
-            while let Some((moves, robots)) = self.buckets[estimate].pop() {
-                if self.fewest_moves[&robots] < moves {
+            while let Some((moves_so_far, robots)) = self.buckets[estimate].pop() {
+                if self.fewest_moves[&robots] < moves_so_far {
                     continue;
                 }
-                if moves as usize == estimate {
-                    return moves as u64;
+                if moves_so_far as usize == estimate {
+                    return moves_so_far as u64;
                 }
-                for offset in [stride.wrapping_neg(), stride, usize::MAX, 1] {
-                    let mut next = robots;
-                    for robot in &mut next[..robot_count] {
-                        let to = (*robot as usize).wrapping_add(offset);
-                        if region[to] != b'#' {
-                            *robot = to as u16;
-                        }
+                let mut nexts = [0; 4];
+                let mut farthest = [0; 4];
+                for slot in slots {
+                    let tile = slot.first as usize + ((robots >> slot.shift) & slot.mask) as usize;
+                    for (instruction, &to) in moves[tile].iter().enumerate() {
+                        nexts[instruction] |= ((to - slot.first) as u64) << slot.shift;
+                        farthest[instruction] = farthest[instruction].max(distances[to as usize]);
                     }
+                }
+                for (next, farthest) in nexts.into_iter().zip(farthest) {
                     let fewest = self.fewest_moves.entry(next).or_insert(u16::MAX);
-                    if moves + 1 < *fewest {
-                        *fewest = moves + 1;
-                        let next_estimate = (moves + 1 + farthest(&next)) as usize;
+                    if moves_so_far + 1 < *fewest {
+                        *fewest = moves_so_far + 1;
+                        let next_estimate = (moves_so_far + 1 + farthest) as usize;
                         if self.buckets.len() <= next_estimate {
                             self.buckets.resize_with(next_estimate + 1, Vec::new);
                         }
-                        self.buckets[next_estimate].push((moves + 1, next));
+                        self.buckets[next_estimate].push((moves_so_far + 1, next));
                     }
                 }
             }
@@ -159,8 +229,7 @@ impl Broadcast {
 
 pub fn part2(input: &str) -> u64 {
     let mut broadcast = Broadcast {
-        distances: [0; MAX_REGION_BYTES],
-        queue: Vec::with_capacity(MAX_REGION_BYTES),
+        compartments: Compartments::new(),
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
     };
