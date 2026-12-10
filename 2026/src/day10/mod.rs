@@ -456,6 +456,9 @@ impl Broadcast {
                 for ((next, tiles), exact_estimate) in
                     nexts.into_iter().zip(&tiles).zip(exact_estimates)
                 {
+                    if next == robots {
+                        continue;
+                    }
                     let fewest = self.fewest_moves.entry(next).or_insert(u16::MAX);
                     if moves_so_far + 1 < *fewest {
                         *fewest = moves_so_far + 1;
