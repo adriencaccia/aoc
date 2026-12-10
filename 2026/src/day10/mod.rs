@@ -448,7 +448,11 @@ impl Broadcast {
                         tiles[instruction][robot] = to;
                     }
                 }
-                let exact_estimates = exact_heuristics(&tiles);
+                let exact_estimates = if exact_pairs.is_empty() {
+                    [0; 4]
+                } else {
+                    exact_heuristics(&tiles)
+                };
                 for ((next, tiles), exact_estimate) in
                     nexts.into_iter().zip(&tiles).zip(exact_estimates)
                 {
