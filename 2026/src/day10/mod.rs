@@ -27,13 +27,26 @@ fn moves_to_shelter(
     unreachable!("every robot shares its compartment with a shelter")
 }
 
+/// Each region's bytes, found by jumping from row to row until the blank line that ends it
+fn regions(input: &str) -> impl Iterator<Item = &[u8]> {
+    let bytes = input.as_bytes();
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        let stride = bytes.get(start..)?.iter().position(|&byte| byte == b'\n')? + 1;
+        let mut end = start;
+        while end < bytes.len() && bytes[end] != b'\n' {
+            end += stride;
+        }
+        let region = &bytes[start..end.min(bytes.len())];
+        start = end + 1;
+        Some(region)
+    })
+}
+
 pub fn part1(input: &str) -> u64 {
     let mut stack = Vec::with_capacity(MAX_REGION_BYTES);
-    input
-        .trim_end()
-        .split("\n\n")
+    regions(input)
         .map(|region| {
-            let region = region.as_bytes();
             let stride = region.iter().position(|&byte| byte == b'\n').unwrap() + 1;
             (0..region.len())
                 .filter(|&index| region[index] == b'@')
@@ -472,10 +485,8 @@ pub fn part2(input: &str) -> u64 {
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
     };
-    input
-        .trim_end()
-        .split("\n\n")
-        .map(|region| broadcast.fewest_instructions(region.as_bytes()))
+    regions(input)
+        .map(|region| broadcast.fewest_instructions(region))
         .product()
 }
 
