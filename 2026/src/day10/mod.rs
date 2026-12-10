@@ -175,14 +175,10 @@ impl Compartments {
                 + a_depth as usize * pair.start_paths_columns
                 + b_depth as usize];
         }
-        let row = common.rows[pair.offset + (a - pair.firsts[0]) as usize];
-        if row != u32::MAX {
-            let known = common.lengths[row as usize + (b - pair.firsts[1]) as usize];
-            if known != 0 {
-                return known - 1;
-            }
+        match common.others.get(&(pair.index(a, b) as u32)) {
+            Some(&known) => known,
+            None => self.compute_common_length(common, pair, a, b),
         }
-        self.compute_common_length(common, pair, a, b)
     }
 
     fn compute_common_length(
@@ -201,14 +197,7 @@ impl Compartments {
             self.common_length(common, pair, a_parent, b)
                 .max(self.common_length(common, pair, a, b_parent))
         };
-        let row = &mut common.rows[pair.offset + (a - pair.firsts[0]) as usize];
-        if *row == u32::MAX {
-            *row = common.lengths.len() as u32;
-            common
-                .lengths
-                .resize(common.lengths.len() + pair.columns, 0);
-        }
-        common.lengths[*row as usize + (b - pair.firsts[1]) as usize] = length + 1;
+        common.others.insert(pair.index(a, b) as u32, length);
         length
     }
 
@@ -260,8 +249,8 @@ struct Slot {
 // The most pairs of tiles whose fewest instructions are all computed up front
 const MAX_EXACT_PAIR_TILES: usize = 1 << 9;
 
-/// Two robots, and where their table of fewest instructions plus one starts when `exact`, else
-/// their first row of common path lengths
+/// Two robots, where their tables start, and whether their table holds fewest instructions plus
+/// one
 #[derive(Clone, Copy, Default)]
 struct Pair {
     robots: [usize; 2],
@@ -280,8 +269,7 @@ impl Pair {
 }
 
 /// Common path lengths: all computed up front for tiles on the robots' paths from their starting
-/// tiles, else memoized plus one, zero until known, by pair and row of the pair's first robot's
-/// tile: rows are zeroed when first needed, as the search touches few of the largest tables' rows
+/// tiles, else memoized
 struct CommonLengths {
     // Depth of each tile on its robot's path from its starting tile, else `u16::MAX`
     depths: Vec<u16>,
@@ -289,9 +277,8 @@ struct CommonLengths {
     paths: Vec<u16>,
     path_starts: [usize; MAX_ROBOTS + 1],
     start_paths: Vec<u16>,
-    // Start of each row in `lengths`, `u32::MAX` until needed
-    rows: Vec<u32>,
-    lengths: Vec<u16>,
+    // By index in the pair's tables, past the tables of the pairs before it
+    others: FxHashMap<u32, u16>,
 }
 
 /// A* buffers, reused across regions
@@ -351,7 +338,7 @@ impl Broadcast {
         common.start_paths.clear();
 
         let mut table_count = 0;
-        let mut row_count = 0;
+        let mut key_count = 0;
         let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
         let mut pair_count = 0;
         for first_robot in 0..robot_count {
@@ -385,26 +372,24 @@ impl Broadcast {
                 pairs[pair_count] = Pair {
                     robots: [first_robot, second_robot],
                     firsts: [a_first, b_first],
-                    offset: if exact { table_count } else { row_count },
+                    offset: if exact { table_count } else { key_count },
                     columns,
                     exact,
                     start_paths_offset,
                     start_paths_columns: b_path.len(),
                 };
-                if exact {
-                    table_count += rows * columns;
+                *if exact {
+                    &mut table_count
                 } else {
-                    row_count += rows;
-                }
+                    &mut key_count
+                } += rows * columns;
                 pair_count += 1;
             }
         }
         let pairs = &pairs[..pair_count];
         let compartments = &self.compartments;
         let tables = &mut vec![0; table_count];
-        common.rows.clear();
-        common.rows.resize(row_count, u32::MAX);
-        common.lengths.clear();
+        common.others.clear();
         for pair in pairs.iter().filter(|pair| pair.exact) {
             compartments.fill_fewest_instructions(tables, pair, &mut self.queue);
         }
@@ -478,8 +463,7 @@ pub fn part2(input: &str) -> u64 {
             paths: Vec::with_capacity(MAX_REGION_BYTES),
             path_starts: [0; MAX_ROBOTS + 1],
             start_paths: Vec::new(),
-            rows: Vec::new(),
-            lengths: Vec::new(),
+            others: FxHashMap::default(),
         },
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
