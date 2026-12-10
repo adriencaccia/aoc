@@ -157,14 +157,16 @@ impl Compartments {
 
 impl Compartments {
     /// Longest common subsequence of the instructions along the paths from tiles `a` and `b` to
-    /// their shelters, memoized in `common`
+    /// their shelters, memoized in `common` plus one
+    #[inline(always)]
     fn common_length(&self, common: &mut [u16], pair: &Pair, a: u16, b: u16) -> u16 {
-        let index = pair.offset
-            + (a - pair.firsts[0]) as usize * pair.columns
-            + (b - pair.firsts[1]) as usize;
-        if common[index] != u16::MAX {
-            return common[index];
+        match common[pair.index(a, b)] {
+            0 => self.compute_common_length(common, pair, a, b),
+            known => known - 1,
         }
+    }
+
+    fn compute_common_length(&self, common: &mut [u16], pair: &Pair, a: u16, b: u16) -> u16 {
         let (a_parent, b_parent) = (self.parents[a as usize], self.parents[b as usize]);
         let length = if a == a_parent || b == b_parent {
             0
@@ -174,7 +176,7 @@ impl Compartments {
             self.common_length(common, pair, a_parent, b)
                 .max(self.common_length(common, pair, a, b_parent))
         };
-        common[index] = length;
+        common[pair.index(a, b)] = length + 1;
         length
     }
 }
@@ -196,12 +198,15 @@ struct Pair {
     columns: usize,
 }
 
+impl Pair {
+    fn index(&self, a: u16, b: u16) -> usize {
+        self.offset + (a - self.firsts[0]) as usize * self.columns + (b - self.firsts[1]) as usize
+    }
+}
+
 /// A* buffers, reused across regions
 struct Broadcast {
     compartments: Compartments,
-    // For each pair of compartments, the longest common subsequence of the instructions along
-    // the paths from two of their tiles to their shelters
-    common: Vec<u16>,
     fewest_moves: FxHashMap<u64, u16>,
     // States to expand, with their fewest moves so far, by those moves plus the heuristic
     buckets: Vec<Vec<(u16, u64)>>,
@@ -232,8 +237,7 @@ impl Broadcast {
         }
         let slots = &slots[..robot_count];
 
-        let common = &mut self.common;
-        common.clear();
+        let mut common_count = 0;
         let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
         let mut pair_count = 0;
         for first_robot in 0..robot_count {
@@ -241,8 +245,8 @@ impl Broadcast {
                 let (a_first, b_first) = (firsts[first_robot], firsts[second_robot]);
                 let rows = (firsts[first_robot + 1] - a_first) as usize;
                 let columns = (firsts[second_robot + 1] - b_first) as usize;
-                let offset = common.len();
-                common.resize(offset + rows * columns, u16::MAX);
+                let offset = common_count;
+                common_count += rows * columns;
                 pairs[pair_count] = Pair {
                     robots: [first_robot, second_robot],
                     firsts: [a_first, b_first],
@@ -254,7 +258,10 @@ impl Broadcast {
         }
         let pairs = &pairs[..pair_count];
         let compartments = &self.compartments;
-        let common = &mut self.common;
+        // For each pair of compartments, the longest common subsequence of the instructions along
+        // the paths from two of their tiles to their shelters, plus one once known: zeroed memory
+        // spares filling the largest tables, which the search barely touches
+        let common = &mut vec![0; common_count];
         let mut heuristic = |tiles: &[u16; MAX_ROBOTS]| {
             pairs
                 .iter()
@@ -315,7 +322,6 @@ impl Broadcast {
 pub fn part2(input: &str) -> u64 {
     let mut broadcast = Broadcast {
         compartments: Compartments::new(),
-        common: Vec::new(),
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
     };
