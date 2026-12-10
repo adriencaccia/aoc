@@ -155,6 +155,30 @@ impl Compartments {
     }
 }
 
+impl Compartments {
+    /// Longest common subsequence of the instructions along the paths from tiles `a` and `b` to
+    /// their shelters, memoized in `common`
+    fn common_length(&self, common: &mut [u16], pair: &Pair, a: u16, b: u16) -> u16 {
+        let index = pair.offset
+            + (a - pair.firsts[0]) as usize * pair.columns
+            + (b - pair.firsts[1]) as usize;
+        if common[index] != u16::MAX {
+            return common[index];
+        }
+        let (a_parent, b_parent) = (self.parents[a as usize], self.parents[b as usize]);
+        let length = if a == a_parent || b == b_parent {
+            0
+        } else if self.directions[a as usize] == self.directions[b as usize] {
+            self.common_length(common, pair, a_parent, b_parent) + 1
+        } else {
+            self.common_length(common, pair, a_parent, b)
+                .max(self.common_length(common, pair, a, b_parent))
+        };
+        common[index] = length;
+        length
+    }
+}
+
 /// Where a robot's tile, counted from its compartment's first tile, sits in a packed state
 #[derive(Clone, Copy, Default)]
 struct Slot {
@@ -208,8 +232,6 @@ impl Broadcast {
         }
         let slots = &slots[..robot_count];
 
-        let parents = &compartments.parents;
-        let directions = &compartments.directions;
         let common = &mut self.common;
         common.clear();
         let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
@@ -220,24 +242,7 @@ impl Broadcast {
                 let rows = (firsts[first_robot + 1] - a_first) as usize;
                 let columns = (firsts[second_robot + 1] - b_first) as usize;
                 let offset = common.len();
-                common.reserve(rows * columns);
-                common.extend(std::iter::repeat_n(0, columns));
-                for a in 1..rows {
-                    let a_tile = a_first as usize + a;
-                    let a_parent = offset + (parents[a_tile] - a_first) as usize * columns;
-                    let row = offset + a * columns;
-                    common.push(0);
-                    for b in 1..columns {
-                        let b_tile = b_first as usize + b;
-                        let b_parent = (parents[b_tile] - b_first) as usize;
-                        let length = if directions[a_tile] == directions[b_tile] {
-                            common[a_parent + b_parent] + 1
-                        } else {
-                            common[a_parent + b].max(common[row + b_parent])
-                        };
-                        common.push(length);
-                    }
-                }
+                common.resize(offset + rows * columns, u16::MAX);
                 pairs[pair_count] = Pair {
                     robots: [first_robot, second_robot],
                     firsts: [a_first, b_first],
@@ -248,16 +253,15 @@ impl Broadcast {
             }
         }
         let pairs = &pairs[..pair_count];
-        let common = &self.common;
-        let distances = &compartments.distances;
-        let heuristic = |tiles: &[u16; MAX_ROBOTS]| {
+        let compartments = &self.compartments;
+        let common = &mut self.common;
+        let mut heuristic = |tiles: &[u16; MAX_ROBOTS]| {
             pairs
                 .iter()
                 .map(|pair| {
                     let (a, b) = (tiles[pair.robots[0]], tiles[pair.robots[1]]);
-                    let row = (a - pair.firsts[0]) as usize * pair.columns;
-                    distances[a as usize] + distances[b as usize]
-                        - common[pair.offset + row + (b - pair.firsts[1]) as usize]
+                    compartments.distances[a as usize] + compartments.distances[b as usize]
+                        - compartments.common_length(common, pair, a, b)
                 })
                 .max()
                 .unwrap()
