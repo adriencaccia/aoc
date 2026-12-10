@@ -83,6 +83,7 @@ struct Compartments {
     firsts: Vec<u16>,
     // Starting tile of each compartment's robot
     robots: Vec<u16>,
+    stack: Vec<(u16, u16, u8)>,
 }
 
 impl Compartments {
@@ -96,10 +97,12 @@ impl Compartments {
             moves: Vec::with_capacity(MAX_REGION_BYTES),
             firsts: Vec::with_capacity(MAX_ROBOTS + 1),
             robots: Vec::with_capacity(MAX_ROBOTS),
+            stack: Vec::with_capacity(MAX_REGION_BYTES),
         }
     }
 
-    /// Numbers the tiles of each compartment breadth first from its shelter
+    /// Numbers the tiles of each compartment depth first from its shelter, so that a tile's first
+    /// child follows it
     fn number(&mut self, region: &[u8]) {
         let stride = region.iter().position(|&byte| byte == b'\n').unwrap() + 1;
         self.numbers[..region.len()].fill(u16::MAX);
@@ -110,33 +113,39 @@ impl Compartments {
         self.firsts.clear();
         self.robots.clear();
         for shelter in (0..region.len()).filter(|&byte| region[byte] == b'S') {
-            let first = self.bytes.len();
-            self.firsts.push(first as u16);
-            self.numbers[shelter] = first as u16;
-            self.bytes.push(shelter as u16);
-            self.distances.push(0);
-            self.parents.push(first as u16);
-            self.directions.push(u8::MAX);
-            let mut tile = first;
-            while let Some(&byte) = self.bytes.get(tile) {
+            let first = self.bytes.len() as u16;
+            self.firsts.push(first);
+            self.numbers[shelter] = first;
+            // Bytes still to number, with their parent tile and the instruction towards it
+            self.stack.push((shelter as u16, first, u8::MAX));
+            while let Some((byte, parent, direction)) = self.stack.pop() {
+                let tile = self.bytes.len() as u16;
                 let byte = byte as usize;
+                self.numbers[byte] = tile;
+                self.bytes.push(byte as u16);
+                self.distances.push(if tile == first {
+                    0
+                } else {
+                    self.distances[parent as usize] + 1
+                });
+                self.parents
+                    .push(if tile == first { first } else { parent });
+                self.directions.push(direction);
                 if region[byte] == b'@' {
-                    self.robots.push(tile as u16);
+                    self.robots.push(tile);
                 }
                 for (direction, neighbor) in [byte - stride, byte + stride, byte - 1, byte + 1]
                     .into_iter()
                     .enumerate()
                 {
                     if region[neighbor] != b'#' && self.numbers[neighbor] == u16::MAX {
-                        self.numbers[neighbor] = self.bytes.len() as u16;
-                        self.bytes.push(neighbor as u16);
-                        self.distances.push(self.distances[tile] + 1);
-                        self.parents.push(tile as u16);
+                        // Marks it as reached until it is numbered
+                        self.numbers[neighbor] = 0;
                         // Up and down, left and right, are 0 and 1, 2 and 3
-                        self.directions.push(direction as u8 ^ 1);
+                        self.stack
+                            .push((neighbor as u16, tile, direction as u8 ^ 1));
                     }
                 }
-                tile += 1;
             }
         }
         self.firsts.push(self.bytes.len() as u16);
