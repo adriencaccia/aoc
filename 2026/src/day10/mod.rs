@@ -65,8 +65,8 @@ pub fn part1(input: &str) -> u64 {
 // The most robots in a region
 const MAX_ROBOTS: usize = 12;
 
-/// A region's open tiles, numbered compartment by compartment: each compartment is walled in
-/// around one shelter and one robot
+/// A region's open tiles, numbered compartment by compartment: each compartment is a maze walled
+/// in around one shelter and one robot
 struct Compartments {
     // Tile number of each region byte, `u16::MAX` until numbered
     numbers: [u16; MAX_REGION_BYTES],
@@ -74,6 +74,9 @@ struct Compartments {
     bytes: Vec<u16>,
     // Fewest moves from each tile to its compartment's shelter
     distances: Vec<u16>,
+    // Next tile towards the shelter, and the instruction that reaches it
+    parents: Vec<u16>,
+    directions: Vec<u8>,
     // Tile reached from each tile by moving up, down, left and right
     moves: Vec<[u16; 4]>,
     // First tile of each compartment, then the tile count
@@ -88,6 +91,8 @@ impl Compartments {
             numbers: [u16::MAX; MAX_REGION_BYTES],
             bytes: Vec::with_capacity(MAX_REGION_BYTES),
             distances: Vec::with_capacity(MAX_REGION_BYTES),
+            parents: Vec::with_capacity(MAX_REGION_BYTES),
+            directions: Vec::with_capacity(MAX_REGION_BYTES),
             moves: Vec::with_capacity(MAX_REGION_BYTES),
             firsts: Vec::with_capacity(MAX_ROBOTS + 1),
             robots: Vec::with_capacity(MAX_ROBOTS),
@@ -100,6 +105,8 @@ impl Compartments {
         self.numbers[..region.len()].fill(u16::MAX);
         self.bytes.clear();
         self.distances.clear();
+        self.parents.clear();
+        self.directions.clear();
         self.firsts.clear();
         self.robots.clear();
         for shelter in (0..region.len()).filter(|&byte| region[byte] == b'S') {
@@ -108,17 +115,25 @@ impl Compartments {
             self.numbers[shelter] = first as u16;
             self.bytes.push(shelter as u16);
             self.distances.push(0);
+            self.parents.push(first as u16);
+            self.directions.push(u8::MAX);
             let mut tile = first;
             while let Some(&byte) = self.bytes.get(tile) {
                 let byte = byte as usize;
                 if region[byte] == b'@' {
                     self.robots.push(tile as u16);
                 }
-                for neighbor in [byte - stride, byte + stride, byte - 1, byte + 1] {
+                for (direction, neighbor) in [byte - stride, byte + stride, byte - 1, byte + 1]
+                    .into_iter()
+                    .enumerate()
+                {
                     if region[neighbor] != b'#' && self.numbers[neighbor] == u16::MAX {
                         self.numbers[neighbor] = self.bytes.len() as u16;
                         self.bytes.push(neighbor as u16);
                         self.distances.push(self.distances[tile] + 1);
+                        self.parents.push(tile as u16);
+                        // Up and down, left and right, are 0 and 1, 2 and 3
+                        self.directions.push(direction as u8 ^ 1);
                     }
                 }
                 tile += 1;
@@ -148,26 +163,40 @@ struct Slot {
     mask: u64,
 }
 
+/// Two robots, and where their table of common path lengths starts
+#[derive(Clone, Copy, Default)]
+struct Pair {
+    robots: [usize; 2],
+    firsts: [u16; 2],
+    offset: usize,
+    columns: usize,
+}
+
 /// A* buffers, reused across regions
 struct Broadcast {
     compartments: Compartments,
+    // For each pair of compartments, the longest common subsequence of the instructions along
+    // the paths from two of their tiles to their shelters
+    common: Vec<u16>,
     fewest_moves: FxHashMap<u64, u16>,
-    // States to expand, with their fewest moves so far, by those moves plus the farthest
-    // robot's distance
+    // States to expand, with their fewest moves so far, by those moves plus the heuristic
     buckets: Vec<Vec<(u16, u64)>>,
 }
 
 impl Broadcast {
+    /// Every robot's path to its shelter must appear in order in the instructions, so they are
+    /// at least as many as the shortest common supersequence of any two robots' paths
     fn fewest_instructions(&mut self, region: &[u8]) -> u64 {
         let compartments = &mut self.compartments;
         compartments.number(region);
         let robot_count = compartments.robots.len();
+        let firsts = &compartments.firsts;
         let mut slots = [Slot::default(); MAX_ROBOTS];
         let mut start = 0;
         let mut shift = 0;
         for (robot, slot) in slots[..robot_count].iter_mut().enumerate() {
-            let first = compartments.firsts[robot];
-            let last = compartments.firsts[robot + 1] - first - 1;
+            let first = firsts[robot];
+            let last = firsts[robot + 1] - first - 1;
             let bits = u16::BITS - last.leading_zeros();
             *slot = Slot {
                 first,
@@ -178,17 +207,69 @@ impl Broadcast {
             shift += bits;
         }
         let slots = &slots[..robot_count];
-        let distances = &compartments.distances;
-        let moves = &compartments.moves;
 
+        let parents = &compartments.parents;
+        let directions = &compartments.directions;
+        let common = &mut self.common;
+        common.clear();
+        let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
+        let mut pair_count = 0;
+        for first_robot in 0..robot_count {
+            for second_robot in first_robot + 1..robot_count {
+                let (a_first, b_first) = (firsts[first_robot], firsts[second_robot]);
+                let rows = (firsts[first_robot + 1] - a_first) as usize;
+                let columns = (firsts[second_robot + 1] - b_first) as usize;
+                let offset = common.len();
+                common.reserve(rows * columns);
+                common.extend(std::iter::repeat_n(0, columns));
+                for a in 1..rows {
+                    let a_tile = a_first as usize + a;
+                    let a_parent = offset + (parents[a_tile] - a_first) as usize * columns;
+                    let row = offset + a * columns;
+                    common.push(0);
+                    for b in 1..columns {
+                        let b_tile = b_first as usize + b;
+                        let b_parent = (parents[b_tile] - b_first) as usize;
+                        let length = if directions[a_tile] == directions[b_tile] {
+                            common[a_parent + b_parent] + 1
+                        } else {
+                            common[a_parent + b].max(common[row + b_parent])
+                        };
+                        common.push(length);
+                    }
+                }
+                pairs[pair_count] = Pair {
+                    robots: [first_robot, second_robot],
+                    firsts: [a_first, b_first],
+                    offset,
+                    columns,
+                };
+                pair_count += 1;
+            }
+        }
+        let pairs = &pairs[..pair_count];
+        let common = &self.common;
+        let distances = &compartments.distances;
+        let heuristic = |tiles: &[u16; MAX_ROBOTS]| {
+            pairs
+                .iter()
+                .map(|pair| {
+                    let (a, b) = (tiles[pair.robots[0]], tiles[pair.robots[1]]);
+                    let row = (a - pair.firsts[0]) as usize * pair.columns;
+                    distances[a as usize] + distances[b as usize]
+                        - common[pair.offset + row + (b - pair.firsts[1]) as usize]
+                })
+                .max()
+                .unwrap()
+        };
+
+        let moves = &compartments.moves;
         self.fewest_moves.clear();
         self.fewest_moves.insert(start, 0);
         self.buckets.iter_mut().for_each(Vec::clear);
-        let mut estimate = compartments.robots[..robot_count]
-            .iter()
-            .map(|&tile| distances[tile as usize])
-            .max()
-            .unwrap() as usize;
+        let mut start_tiles = [0; MAX_ROBOTS];
+        start_tiles[..robot_count].copy_from_slice(&compartments.robots);
+        let mut estimate = heuristic(&start_tiles) as usize;
         if self.buckets.len() <= estimate {
             self.buckets.resize_with(estimate + 1, Vec::new);
         }
@@ -202,19 +283,19 @@ impl Broadcast {
                     return moves_so_far as u64;
                 }
                 let mut nexts = [0; 4];
-                let mut farthest = [0; 4];
-                for slot in slots {
+                let mut tiles = [[0; MAX_ROBOTS]; 4];
+                for (robot, slot) in slots.iter().enumerate() {
                     let tile = slot.first as usize + ((robots >> slot.shift) & slot.mask) as usize;
                     for (instruction, &to) in moves[tile].iter().enumerate() {
                         nexts[instruction] |= ((to - slot.first) as u64) << slot.shift;
-                        farthest[instruction] = farthest[instruction].max(distances[to as usize]);
+                        tiles[instruction][robot] = to;
                     }
                 }
-                for (next, farthest) in nexts.into_iter().zip(farthest) {
+                for (next, tiles) in nexts.into_iter().zip(&tiles) {
                     let fewest = self.fewest_moves.entry(next).or_insert(u16::MAX);
                     if moves_so_far + 1 < *fewest {
                         *fewest = moves_so_far + 1;
-                        let next_estimate = (moves_so_far + 1 + farthest) as usize;
+                        let next_estimate = (moves_so_far + 1 + heuristic(tiles)) as usize;
                         if self.buckets.len() <= next_estimate {
                             self.buckets.resize_with(next_estimate + 1, Vec::new);
                         }
@@ -230,6 +311,7 @@ impl Broadcast {
 pub fn part2(input: &str) -> u64 {
     let mut broadcast = Broadcast {
         compartments: Compartments::new(),
+        common: Vec::new(),
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
     };
