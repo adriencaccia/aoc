@@ -169,6 +169,12 @@ impl Compartments {
     /// their shelters, memoized
     #[inline(always)]
     fn common_length(&self, common: &mut CommonLengths, pair: &Pair, a: u16, b: u16) -> u16 {
+        let (a_depth, b_depth) = (common.depths[a as usize], common.depths[b as usize]);
+        if a_depth != u16::MAX && b_depth != u16::MAX {
+            return common.start_paths[pair.start_paths_offset
+                + a_depth as usize * pair.start_paths_columns
+                + b_depth as usize];
+        }
         let row = common.rows[pair.offset + (a - pair.firsts[0]) as usize];
         if row != u32::MAX {
             let known = common.lengths[row as usize + (b - pair.firsts[1]) as usize];
@@ -263,6 +269,8 @@ struct Pair {
     offset: usize,
     columns: usize,
     exact: bool,
+    start_paths_offset: usize,
+    start_paths_columns: usize,
 }
 
 impl Pair {
@@ -271,9 +279,16 @@ impl Pair {
     }
 }
 
-/// Common path lengths plus one, zero until known, by pair and row of the pair's first robot's
+/// Common path lengths: all computed up front for tiles on the robots' paths from their starting
+/// tiles, else memoized plus one, zero until known, by pair and row of the pair's first robot's
 /// tile: rows are zeroed when first needed, as the search touches few of the largest tables' rows
 struct CommonLengths {
+    // Depth of each tile on its robot's path from its starting tile, else `u16::MAX`
+    depths: Vec<u16>,
+    // Tiles of each robot's path from its starting tile, from its shelter
+    paths: Vec<u16>,
+    path_starts: [usize; MAX_ROBOTS + 1],
+    start_paths: Vec<u16>,
     // Start of each row in `lengths`, `u32::MAX` until needed
     rows: Vec<u32>,
     lengths: Vec<u16>,
@@ -315,6 +330,26 @@ impl Broadcast {
         }
         let slots = &slots[..robot_count];
 
+        let common = &mut self.common;
+        common.depths.clear();
+        common.depths.resize(compartments.bytes.len(), u16::MAX);
+        common.paths.clear();
+        for (robot, &start) in compartments.robots.iter().enumerate() {
+            common.path_starts[robot] = common.paths.len();
+            let mut tile = start;
+            loop {
+                common.depths[tile as usize] = compartments.distances[tile as usize];
+                common.paths.push(tile);
+                if compartments.distances[tile as usize] == 0 {
+                    break;
+                }
+                tile = compartments.parents[tile as usize];
+            }
+            common.paths[common.path_starts[robot]..].reverse();
+        }
+        common.path_starts[robot_count] = common.paths.len();
+        common.start_paths.clear();
+
         let mut table_count = 0;
         let mut row_count = 0;
         let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
@@ -325,12 +360,36 @@ impl Broadcast {
                 let rows = (firsts[first_robot + 1] - a_first) as usize;
                 let columns = (firsts[second_robot + 1] - b_first) as usize;
                 let exact = rows * columns <= MAX_EXACT_PAIR_TILES;
+                let start_paths_offset = common.start_paths.len();
+                let a_path = &common.paths
+                    [common.path_starts[first_robot]..common.path_starts[first_robot + 1]];
+                let b_path = &common.paths
+                    [common.path_starts[second_robot]..common.path_starts[second_robot + 1]];
+                if !exact {
+                    let directions = &compartments.directions;
+                    let lengths = &mut common.start_paths;
+                    lengths.extend(std::iter::repeat_n(0, b_path.len()));
+                    for &a in &a_path[1..] {
+                        let previous_row = lengths.len() - b_path.len();
+                        lengths.push(0);
+                        for (b_depth, &b) in b_path.iter().enumerate().skip(1) {
+                            let length = if directions[a as usize] == directions[b as usize] {
+                                lengths[previous_row + b_depth - 1] + 1
+                            } else {
+                                lengths[previous_row + b_depth].max(lengths[lengths.len() - 1])
+                            };
+                            lengths.push(length);
+                        }
+                    }
+                }
                 pairs[pair_count] = Pair {
                     robots: [first_robot, second_robot],
                     firsts: [a_first, b_first],
                     offset: if exact { table_count } else { row_count },
                     columns,
                     exact,
+                    start_paths_offset,
+                    start_paths_columns: b_path.len(),
                 };
                 if exact {
                     table_count += rows * columns;
@@ -343,7 +402,6 @@ impl Broadcast {
         let pairs = &pairs[..pair_count];
         let compartments = &self.compartments;
         let tables = &mut vec![0; table_count];
-        let common = &mut self.common;
         common.rows.clear();
         common.rows.resize(row_count, u32::MAX);
         common.lengths.clear();
@@ -416,6 +474,10 @@ pub fn part2(input: &str) -> u64 {
         compartments: Compartments::new(),
         queue: Vec::with_capacity(MAX_EXACT_PAIR_TILES),
         common: CommonLengths {
+            depths: Vec::with_capacity(MAX_REGION_BYTES),
+            paths: Vec::with_capacity(MAX_REGION_BYTES),
+            path_starts: [0; MAX_ROBOTS + 1],
+            start_paths: Vec::new(),
             rows: Vec::new(),
             lengths: Vec::new(),
         },
