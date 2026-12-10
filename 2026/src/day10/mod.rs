@@ -235,7 +235,7 @@ struct Slot {
 }
 
 // The most pairs of tiles whose fewest instructions are all computed up front
-const MAX_EXACT_PAIR_TILES: usize = 1 << 15;
+const MAX_EXACT_PAIR_TILES: usize = 1 << 10;
 
 /// Two robots, and where their table starts: of fewest instructions when `exact`, else of common
 /// path lengths
