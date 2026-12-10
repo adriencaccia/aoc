@@ -166,16 +166,26 @@ impl Compartments {
 
 impl Compartments {
     /// Longest common subsequence of the instructions along the paths from tiles `a` and `b` to
-    /// their shelters, memoized in `common` plus one
+    /// their shelters, memoized
     #[inline(always)]
-    fn common_length(&self, common: &mut [u16], pair: &Pair, a: u16, b: u16) -> u16 {
-        match common[pair.index(a, b)] {
-            0 => self.compute_common_length(common, pair, a, b),
-            known => known - 1,
+    fn common_length(&self, common: &mut CommonLengths, pair: &Pair, a: u16, b: u16) -> u16 {
+        let row = common.rows[pair.offset + (a - pair.firsts[0]) as usize];
+        if row != u32::MAX {
+            let known = common.lengths[row as usize + (b - pair.firsts[1]) as usize];
+            if known != 0 {
+                return known - 1;
+            }
         }
+        self.compute_common_length(common, pair, a, b)
     }
 
-    fn compute_common_length(&self, common: &mut [u16], pair: &Pair, a: u16, b: u16) -> u16 {
+    fn compute_common_length(
+        &self,
+        common: &mut CommonLengths,
+        pair: &Pair,
+        a: u16,
+        b: u16,
+    ) -> u16 {
         let (a_parent, b_parent) = (self.parents[a as usize], self.parents[b as usize]);
         let length = if a == a_parent || b == b_parent {
             0
@@ -185,7 +195,14 @@ impl Compartments {
             self.common_length(common, pair, a_parent, b)
                 .max(self.common_length(common, pair, a, b_parent))
         };
-        common[pair.index(a, b)] = length + 1;
+        let row = &mut common.rows[pair.offset + (a - pair.firsts[0]) as usize];
+        if *row == u32::MAX {
+            *row = common.lengths.len() as u32;
+            common
+                .lengths
+                .resize(common.lengths.len() + pair.columns, 0);
+        }
+        common.lengths[*row as usize + (b - pair.firsts[1]) as usize] = length + 1;
         length
     }
 
@@ -237,8 +254,8 @@ struct Slot {
 // The most pairs of tiles whose fewest instructions are all computed up front
 const MAX_EXACT_PAIR_TILES: usize = 1 << 10;
 
-/// Two robots, and where their table starts: of fewest instructions when `exact`, else of common
-/// path lengths
+/// Two robots, and where their table of fewest instructions plus one starts when `exact`, else
+/// their first row of common path lengths
 #[derive(Clone, Copy, Default)]
 struct Pair {
     robots: [usize; 2],
@@ -254,10 +271,19 @@ impl Pair {
     }
 }
 
+/// Common path lengths plus one, zero until known, by pair and row of the pair's first robot's
+/// tile: rows are zeroed when first needed, as the search touches few of the largest tables' rows
+struct CommonLengths {
+    // Start of each row in `lengths`, `u32::MAX` until needed
+    rows: Vec<u32>,
+    lengths: Vec<u16>,
+}
+
 /// A* buffers, reused across regions
 struct Broadcast {
     compartments: Compartments,
     queue: Vec<[u16; 2]>,
+    common: CommonLengths,
     fewest_moves: FxHashMap<u64, u16>,
     // States to expand, with their fewest moves so far, by those moves plus the heuristic
     buckets: Vec<Vec<(u16, u64)>>,
@@ -290,6 +316,7 @@ impl Broadcast {
         let slots = &slots[..robot_count];
 
         let mut table_count = 0;
+        let mut row_count = 0;
         let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
         let mut pair_count = 0;
         for first_robot in 0..robot_count {
@@ -297,22 +324,29 @@ impl Broadcast {
                 let (a_first, b_first) = (firsts[first_robot], firsts[second_robot]);
                 let rows = (firsts[first_robot + 1] - a_first) as usize;
                 let columns = (firsts[second_robot + 1] - b_first) as usize;
+                let exact = rows * columns <= MAX_EXACT_PAIR_TILES;
                 pairs[pair_count] = Pair {
                     robots: [first_robot, second_robot],
                     firsts: [a_first, b_first],
-                    offset: table_count,
+                    offset: if exact { table_count } else { row_count },
                     columns,
-                    exact: rows * columns <= MAX_EXACT_PAIR_TILES,
+                    exact,
                 };
-                table_count += rows * columns;
+                if exact {
+                    table_count += rows * columns;
+                } else {
+                    row_count += rows;
+                }
                 pair_count += 1;
             }
         }
         let pairs = &pairs[..pair_count];
         let compartments = &self.compartments;
-        // Per pair, plus one once known: zeroed memory spares filling the largest tables of common
-        // path lengths, which the search barely touches
         let tables = &mut vec![0; table_count];
+        let common = &mut self.common;
+        common.rows.clear();
+        common.rows.resize(row_count, u32::MAX);
+        common.lengths.clear();
         for pair in pairs.iter().filter(|pair| pair.exact) {
             compartments.fill_fewest_instructions(tables, pair, &mut self.queue);
         }
@@ -325,7 +359,7 @@ impl Broadcast {
                         tables[pair.index(a, b)] - 1
                     } else {
                         compartments.distances[a as usize] + compartments.distances[b as usize]
-                            - compartments.common_length(tables, pair, a, b)
+                            - compartments.common_length(common, pair, a, b)
                     }
                 })
                 .max()
@@ -381,6 +415,10 @@ pub fn part2(input: &str) -> u64 {
     let mut broadcast = Broadcast {
         compartments: Compartments::new(),
         queue: Vec::with_capacity(MAX_EXACT_PAIR_TILES),
+        common: CommonLengths {
+            rows: Vec::new(),
+            lengths: Vec::new(),
+        },
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
     };
