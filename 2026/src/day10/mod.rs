@@ -386,27 +386,37 @@ impl Broadcast {
                 pair_count += 1;
             }
         }
-        let pairs = &pairs[..pair_count];
+        let pairs = &mut pairs[..pair_count];
+        pairs.sort_unstable_by_key(|pair| !pair.exact);
+        let (exact_pairs, other_pairs) = pairs.split_at(pairs.partition_point(|pair| pair.exact));
         let compartments = &self.compartments;
         let tables = &mut vec![0; table_count];
         common.others.clear();
-        for pair in pairs.iter().filter(|pair| pair.exact) {
+        for pair in exact_pairs {
             compartments.fill_fewest_instructions(tables, pair, &mut self.queue);
         }
-        let mut heuristic = |tiles: &[u16; MAX_ROBOTS]| {
-            pairs
+        let tables = &*tables;
+        // Exact two-robot counts for each instruction's next tiles, one table at a time
+        let exact_heuristics = |tiles: &[[u16; MAX_ROBOTS]; 4]| {
+            let mut estimates = [0; 4];
+            for pair in exact_pairs {
+                for (estimate, tiles) in estimates.iter_mut().zip(tiles) {
+                    let (a, b) = (tiles[pair.robots[0]], tiles[pair.robots[1]]);
+                    *estimate = (*estimate).max(tables[pair.index(a, b)] as u16 - 1);
+                }
+            }
+            estimates
+        };
+        let mut other_heuristic = |tiles: &[u16; MAX_ROBOTS]| {
+            other_pairs
                 .iter()
                 .map(|pair| {
                     let (a, b) = (tiles[pair.robots[0]], tiles[pair.robots[1]]);
-                    if pair.exact {
-                        (tables[pair.index(a, b)] - 1) as u16
-                    } else {
-                        compartments.distances[a as usize] + compartments.distances[b as usize]
-                            - compartments.common_length(common, pair, a, b)
-                    }
+                    compartments.distances[a as usize] + compartments.distances[b as usize]
+                        - compartments.common_length(common, pair, a, b)
                 })
                 .max()
-                .unwrap()
+                .unwrap_or(0)
         };
 
         let moves = &compartments.moves;
@@ -415,7 +425,8 @@ impl Broadcast {
         self.buckets.iter_mut().for_each(Vec::clear);
         let mut start_tiles = [0; MAX_ROBOTS];
         start_tiles[..robot_count].copy_from_slice(&compartments.robots);
-        let mut estimate = heuristic(&start_tiles) as usize;
+        let mut estimate =
+            exact_heuristics(&[start_tiles; 4])[0].max(other_heuristic(&start_tiles)) as usize;
         if self.buckets.len() <= estimate {
             self.buckets.resize_with(estimate + 1, Vec::new);
         }
@@ -437,11 +448,16 @@ impl Broadcast {
                         tiles[instruction][robot] = to;
                     }
                 }
-                for (next, tiles) in nexts.into_iter().zip(&tiles) {
+                let exact_estimates = exact_heuristics(&tiles);
+                for ((next, tiles), exact_estimate) in
+                    nexts.into_iter().zip(&tiles).zip(exact_estimates)
+                {
                     let fewest = self.fewest_moves.entry(next).or_insert(u16::MAX);
                     if moves_so_far + 1 < *fewest {
                         *fewest = moves_so_far + 1;
-                        let next_estimate = (moves_so_far + 1 + heuristic(tiles)) as usize;
+                        let next_estimate =
+                            (moves_so_far + 1 + exact_estimate.max(other_heuristic(tiles)))
+                                as usize;
                         if self.buckets.len() <= next_estimate {
                             self.buckets.resize_with(next_estimate + 1, Vec::new);
                         }
