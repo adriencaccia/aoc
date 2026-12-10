@@ -3,51 +3,32 @@ use rustc_hash::FxHashMap;
 // The largest region is 49 rows of 97 tiles, plus their newlines
 const MAX_REGION_BYTES: usize = 49 * 98;
 
-/// Breadth-first search buffers, reused across robots
-struct Search {
-    // Number of the last search that reached each tile
-    seen: [u8; MAX_REGION_BYTES],
-    search: u8,
-    frontier: Vec<u16>,
-    next: Vec<u16>,
-}
-
-impl Search {
-    /// Fewest moves from `start` to the nearest shelter; every region is walled with crystals
-    fn moves_to_nearest_shelter(&mut self, region: &[u8], stride: usize, start: usize) -> u64 {
-        self.search += 1;
-        self.seen[start] = self.search;
-        self.frontier.clear();
-        self.frontier.push(start as u16);
-        self.next.clear();
-        let mut moves = 0;
-        loop {
-            for &index in &self.frontier {
-                let index = index as usize;
-                if region[index] == b'S' {
-                    return moves;
-                }
-                for neighbor in [index - stride, index + stride, index - 1, index + 1] {
-                    if region[neighbor] != b'#' && self.seen[neighbor] != self.search {
-                        self.seen[neighbor] = self.search;
-                        self.next.push(neighbor as u16);
-                    }
-                }
+/// Fewest moves from `start` to its compartment's shelter, walking depth first: compartments are
+/// walled-in mazes, so not stepping back onto the previous tile is enough to never revisit one
+fn moves_to_shelter(
+    region: &[u8],
+    stride: usize,
+    start: usize,
+    stack: &mut Vec<(u16, u16, u16)>,
+) -> u64 {
+    stack.clear();
+    stack.push((start as u16, start as u16, 0));
+    while let Some((byte, previous, moves)) = stack.pop() {
+        let byte = byte as usize;
+        if region[byte] == b'S' {
+            return moves as u64;
+        }
+        for neighbor in [byte - stride, byte + stride, byte - 1, byte + 1] {
+            if region[neighbor] != b'#' && neighbor != previous as usize {
+                stack.push((neighbor as u16, byte as u16, moves + 1));
             }
-            std::mem::swap(&mut self.frontier, &mut self.next);
-            self.next.clear();
-            moves += 1;
         }
     }
+    unreachable!("every robot shares its compartment with a shelter")
 }
 
 pub fn part1(input: &str) -> u64 {
-    let mut search = Search {
-        seen: [0; MAX_REGION_BYTES],
-        search: 0,
-        frontier: Vec::with_capacity(256),
-        next: Vec::with_capacity(256),
-    };
+    let mut stack = Vec::with_capacity(MAX_REGION_BYTES);
     input
         .trim_end()
         .split("\n\n")
@@ -56,7 +37,7 @@ pub fn part1(input: &str) -> u64 {
             let stride = region.iter().position(|&byte| byte == b'\n').unwrap() + 1;
             (0..region.len())
                 .filter(|&index| region[index] == b'@')
-                .map(|robot| search.moves_to_nearest_shelter(region, stride, robot))
+                .map(|robot| moves_to_shelter(region, stride, robot, &mut stack))
                 .sum::<u64>()
         })
         .product()
