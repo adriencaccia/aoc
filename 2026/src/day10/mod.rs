@@ -203,7 +203,7 @@ impl Compartments {
 
     /// Fewest instructions to bring two robots from any tiles to their shelters, plus one, found
     /// breadth first backwards from the shelters
-    fn fill_fewest_instructions(&self, table: &mut [u16], pair: &Pair, queue: &mut Vec<[u16; 2]>) {
+    fn fill_fewest_instructions(&self, table: &mut [u8], pair: &Pair, queue: &mut Vec<[u16; 2]>) {
         let [a_shelter, b_shelter] = pair.firsts;
         table[pair.index(a_shelter, b_shelter)] = 1;
         queue.clear();
@@ -399,7 +399,7 @@ impl Broadcast {
                 .map(|pair| {
                     let (a, b) = (tiles[pair.robots[0]], tiles[pair.robots[1]]);
                     if pair.exact {
-                        tables[pair.index(a, b)] - 1
+                        (tables[pair.index(a, b)] - 1) as u16
                     } else {
                         compartments.distances[a as usize] + compartments.distances[b as usize]
                             - compartments.common_length(common, pair, a, b)
