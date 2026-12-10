@@ -179,6 +179,42 @@ impl Compartments {
         common[pair.index(a, b)] = length + 1;
         length
     }
+
+    /// Fewest instructions to bring two robots from any tiles to their shelters, plus one, found
+    /// breadth first backwards from the shelters
+    fn fill_fewest_instructions(&self, table: &mut [u16], pair: &Pair, queue: &mut Vec<[u16; 2]>) {
+        let [a_shelter, b_shelter] = pair.firsts;
+        table[pair.index(a_shelter, b_shelter)] = 1;
+        queue.clear();
+        queue.push(pair.firsts);
+        let mut head = 0;
+        while let Some(&[a, b]) = queue.get(head) {
+            head += 1;
+            let length = table[pair.index(a, b)] + 1;
+            let (a_moves, b_moves) = (self.moves[a as usize], self.moves[b as usize]);
+            for instruction in 0..4 {
+                // A tile is reached by the instruction from itself if blocked, and from the
+                // neighbor in the opposite direction
+                let froms = |tile: u16, moves: [u16; 4]| {
+                    [
+                        (moves[instruction] == tile).then_some(tile),
+                        Some(moves[instruction ^ 1]).filter(|&from| from != tile),
+                    ]
+                    .into_iter()
+                    .flatten()
+                };
+                for a_from in froms(a, a_moves) {
+                    for b_from in froms(b, b_moves) {
+                        let index = pair.index(a_from, b_from);
+                        if table[index] == 0 {
+                            table[index] = length;
+                            queue.push([a_from, b_from]);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Where a robot's tile, counted from its compartment's first tile, sits in a packed state
@@ -189,13 +225,18 @@ struct Slot {
     mask: u64,
 }
 
-/// Two robots, and where their table of common path lengths starts
+// The most pairs of tiles whose fewest instructions are all computed up front
+const MAX_EXACT_PAIR_TILES: usize = 1 << 15;
+
+/// Two robots, and where their table starts: of fewest instructions when `exact`, else of common
+/// path lengths
 #[derive(Clone, Copy, Default)]
 struct Pair {
     robots: [usize; 2],
     firsts: [u16; 2],
     offset: usize,
     columns: usize,
+    exact: bool,
 }
 
 impl Pair {
@@ -207,14 +248,16 @@ impl Pair {
 /// A* buffers, reused across regions
 struct Broadcast {
     compartments: Compartments,
+    queue: Vec<[u16; 2]>,
     fewest_moves: FxHashMap<u64, u16>,
     // States to expand, with their fewest moves so far, by those moves plus the heuristic
     buckets: Vec<Vec<(u16, u64)>>,
 }
 
 impl Broadcast {
-    /// Every robot's path to its shelter must appear in order in the instructions, so they are
-    /// at least as many as the shortest common supersequence of any two robots' paths
+    /// The instructions are at least as many as any two robots alone need: exactly computed for
+    /// small compartments, else the shortest common supersequence of their paths to shelter, since
+    /// each compartment is a maze so a robot's path must appear in order in the instructions
     fn fewest_instructions(&mut self, region: &[u8]) -> u64 {
         let compartments = &mut self.compartments;
         compartments.number(region);
@@ -237,7 +280,7 @@ impl Broadcast {
         }
         let slots = &slots[..robot_count];
 
-        let mut common_count = 0;
+        let mut table_count = 0;
         let mut pairs = [Pair::default(); MAX_ROBOTS * (MAX_ROBOTS - 1) / 2];
         let mut pair_count = 0;
         for first_robot in 0..robot_count {
@@ -245,30 +288,36 @@ impl Broadcast {
                 let (a_first, b_first) = (firsts[first_robot], firsts[second_robot]);
                 let rows = (firsts[first_robot + 1] - a_first) as usize;
                 let columns = (firsts[second_robot + 1] - b_first) as usize;
-                let offset = common_count;
-                common_count += rows * columns;
                 pairs[pair_count] = Pair {
                     robots: [first_robot, second_robot],
                     firsts: [a_first, b_first],
-                    offset,
+                    offset: table_count,
                     columns,
+                    exact: rows * columns <= MAX_EXACT_PAIR_TILES,
                 };
+                table_count += rows * columns;
                 pair_count += 1;
             }
         }
         let pairs = &pairs[..pair_count];
         let compartments = &self.compartments;
-        // For each pair of compartments, the longest common subsequence of the instructions along
-        // the paths from two of their tiles to their shelters, plus one once known: zeroed memory
-        // spares filling the largest tables, which the search barely touches
-        let common = &mut vec![0; common_count];
+        // Per pair, plus one once known: zeroed memory spares filling the largest tables of common
+        // path lengths, which the search barely touches
+        let tables = &mut vec![0; table_count];
+        for pair in pairs.iter().filter(|pair| pair.exact) {
+            compartments.fill_fewest_instructions(tables, pair, &mut self.queue);
+        }
         let mut heuristic = |tiles: &[u16; MAX_ROBOTS]| {
             pairs
                 .iter()
                 .map(|pair| {
                     let (a, b) = (tiles[pair.robots[0]], tiles[pair.robots[1]]);
-                    compartments.distances[a as usize] + compartments.distances[b as usize]
-                        - compartments.common_length(common, pair, a, b)
+                    if pair.exact {
+                        tables[pair.index(a, b)] - 1
+                    } else {
+                        compartments.distances[a as usize] + compartments.distances[b as usize]
+                            - compartments.common_length(tables, pair, a, b)
+                    }
                 })
                 .max()
                 .unwrap()
@@ -322,6 +371,7 @@ impl Broadcast {
 pub fn part2(input: &str) -> u64 {
     let mut broadcast = Broadcast {
         compartments: Compartments::new(),
+        queue: Vec::with_capacity(MAX_EXACT_PAIR_TILES),
         fewest_moves: FxHashMap::default(),
         buckets: Vec::new(),
     };
