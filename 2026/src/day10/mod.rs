@@ -122,8 +122,7 @@ impl Compartments {
                 } else {
                     self.distances[parent as usize] + 1
                 });
-                self.parents
-                    .push(if tile == first { first } else { parent });
+                self.parents.push(parent);
                 self.directions.push(direction);
                 if region[byte] == b'@' {
                     self.robots.push(tile);
@@ -156,17 +155,15 @@ impl Compartments {
             })
         }));
     }
-}
 
-impl Compartments {
     /// Longest common subsequence of the instructions along the paths from tiles `a` and `b` to
     /// their shelters, memoized
     #[inline(always)]
     fn common_length(&self, common: &mut CommonLengths, pair: &Pair, a: u16, b: u16) -> u16 {
         let (a_depth, b_depth) = (common.depths[a as usize], common.depths[b as usize]);
         if a_depth != u16::MAX && b_depth != u16::MAX {
-            return common.start_paths[pair.start_paths_offset
-                + a_depth as usize * pair.start_paths_columns
+            return common.start_lengths[pair.start_lengths_offset
+                + a_depth as usize * pair.start_lengths_columns
                 + b_depth as usize];
         }
         match common.others.get(&(pair.index(a, b) as u32)) {
@@ -252,8 +249,8 @@ struct Pair {
     offset: usize,
     columns: usize,
     exact: bool,
-    start_paths_offset: usize,
-    start_paths_columns: usize,
+    start_lengths_offset: usize,
+    start_lengths_columns: usize,
 }
 
 impl Pair {
@@ -270,7 +267,8 @@ struct CommonLengths {
     // Tiles of each robot's path from its starting tile, from its shelter
     paths: Vec<u16>,
     path_starts: [usize; MAX_ROBOTS + 1],
-    start_paths: Vec<u16>,
+    // For each pair, by depth on each robot's path
+    start_lengths: Vec<u16>,
     // By index in the pair's tables, past the tables of the pairs before it
     others: FxHashMap<u32, u16>,
 }
@@ -329,7 +327,7 @@ impl Broadcast {
             common.paths[common.path_starts[robot]..].reverse();
         }
         common.path_starts[robot_count] = common.paths.len();
-        common.start_paths.clear();
+        common.start_lengths.clear();
 
         let mut table_count = 0;
         let mut key_count = 0;
@@ -341,14 +339,14 @@ impl Broadcast {
                 let rows = (firsts[first_robot + 1] - a_first) as usize;
                 let columns = (firsts[second_robot + 1] - b_first) as usize;
                 let exact = rows * columns <= MAX_EXACT_PAIR_TILES;
-                let start_paths_offset = common.start_paths.len();
+                let start_lengths_offset = common.start_lengths.len();
                 let a_path = &common.paths
                     [common.path_starts[first_robot]..common.path_starts[first_robot + 1]];
                 let b_path = &common.paths
                     [common.path_starts[second_robot]..common.path_starts[second_robot + 1]];
                 if !exact {
                     let directions = &compartments.directions;
-                    let lengths = &mut common.start_paths;
+                    let lengths = &mut common.start_lengths;
                     lengths.extend(std::iter::repeat_n(0, b_path.len()));
                     for &a in &a_path[1..] {
                         let previous_row = lengths.len() - b_path.len();
@@ -369,8 +367,8 @@ impl Broadcast {
                     offset: if exact { table_count } else { key_count },
                     columns,
                     exact,
-                    start_paths_offset,
-                    start_paths_columns: b_path.len(),
+                    start_lengths_offset,
+                    start_lengths_columns: b_path.len(),
                 };
                 *if exact {
                     &mut table_count
@@ -479,7 +477,7 @@ pub fn part2(input: &str) -> u64 {
             depths: Vec::with_capacity(MAX_REGION_BYTES),
             paths: Vec::with_capacity(MAX_REGION_BYTES),
             path_starts: [0; MAX_ROBOTS + 1],
-            start_paths: Vec::new(),
+            start_lengths: Vec::new(),
             others: FxHashMap::default(),
         },
         fewest_moves: FxHashMap::default(),
