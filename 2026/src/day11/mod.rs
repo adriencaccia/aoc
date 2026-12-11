@@ -54,62 +54,62 @@ impl Instruction {
     }
 }
 
-/// Parses a possibly negative number at the start of `bytes`, returning it and the bytes after it
-fn parse_number(bytes: &[u8]) -> (i64, &[u8]) {
-    let (sign, digits) = match bytes {
-        [b'-', rest @ ..] => (-1, rest),
-        _ => (1, bytes),
-    };
-    let length = digits
-        .iter()
-        .take_while(|byte| byte.is_ascii_digit())
-        .count();
-    let number = digits[..length]
-        .iter()
-        .fold(0, |number, &digit| number * 10 + (digit - b'0') as i64);
-    (sign * number, &digits[length..])
+/// Parses the possibly negative number at `position`, moving past it
+fn parse_number(bytes: &[u8], position: &mut usize) -> i64 {
+    let negative = bytes[*position] == b'-';
+    if negative {
+        *position += 1;
+    }
+    let mut number = 0;
+    while let Some(&digit @ b'0'..=b'9') = bytes.get(*position) {
+        number = number * 10 + (digit - b'0') as i64;
+        *position += 1;
+    }
+    if negative { -number } else { number }
 }
 
-fn parse(input: &str) -> Vec<Instruction> {
-    input
-        .as_bytes()
-        .split(|&byte| byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let line = &line[b"acc = ".len()..];
-            let (operation, rest) = match line.strip_prefix(b"acc + ") {
-                Some(rest) => {
-                    let (number, rest) = parse_number(rest);
-                    (Operation::Add(number), rest)
-                }
-                None => {
-                    let (number, rest) = parse_number(line);
-                    (Operation::SubtractFrom(number), &rest[b" - acc".len()..])
-                }
-            };
-            // " if acc < Y" or " if acc > Y"
-            let condition = rest.strip_prefix(b" if acc ").map(|condition| {
-                let (limit, _) = parse_number(&condition[2..]);
-                match condition[0] {
-                    b'<' => Condition::Below(limit),
-                    _ => Condition::Above(limit),
-                }
-            });
-            Instruction {
-                operation,
-                condition,
+/// The instructions, parsed in one pass over the input
+fn instructions(input: &str) -> impl Iterator<Item = Instruction> + '_ {
+    let bytes = input.as_bytes();
+    let mut position = 0;
+    std::iter::from_fn(move || {
+        if position >= bytes.len() {
+            return None;
+        }
+        position += b"acc = ".len();
+        let operation = if bytes[position] == b'a' {
+            position += b"acc + ".len();
+            Operation::Add(parse_number(bytes, &mut position))
+        } else {
+            let number = parse_number(bytes, &mut position);
+            position += b" - acc".len();
+            Operation::SubtractFrom(number)
+        };
+        // " if acc < Y" or " if acc > Y"
+        let condition = (bytes[position] == b' ').then(|| {
+            position += b" if acc ".len();
+            let comparison = bytes[position];
+            position += b"< ".len();
+            let limit = parse_number(bytes, &mut position);
+            match comparison {
+                b'<' => Condition::Below(limit),
+                _ => Condition::Above(limit),
             }
+        });
+        // The newline
+        position += 1;
+        Some(Instruction {
+            operation,
+            condition,
         })
-        .collect()
+    })
 }
 
 // The item number of the official North Pole hard copy of pi
 const PI_ITEM: i64 = 2026;
 
 pub fn part1(input: &str) -> i64 {
-    parse(input)
-        .iter()
-        .fold(PI_ITEM, |acc, instruction| instruction.run(acc))
+    instructions(input).fold(PI_ITEM, |acc, instruction| instruction.run(acc))
 }
 
 // The input's walk ends with 78956 ranges
@@ -151,7 +151,10 @@ pub fn part2(input: &str) -> u64 {
     ranges.push((PI_ITEM, PI_ITEM));
     let mut before = Vec::with_capacity(MAX_RANGES);
     let mut map = IDENTITY;
-    for instruction in parse(input).iter().rev() {
+    // Every line is longer than "acc = acc + 0"
+    let mut program = Vec::with_capacity(input.len() / b"acc = acc + 0\n".len());
+    program.extend(instructions(input));
+    for instruction in program.iter().rev() {
         let ran = instruction.operation.undo(map);
         // Values that ran the instruction and values that skipped it lie on either side of its
         // limit, so each part follows the other
