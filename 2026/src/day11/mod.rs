@@ -133,12 +133,17 @@ fn extend_within(
             _ => target.push((start, end)),
         }
     };
+    // Only the ranges mapped into `low..=high` are visited, found by binary search
     if map.sign == 1 {
-        for &(start, end) in ranges {
+        let first = ranges.partition_point(|&(_, end)| end < low.saturating_sub(map.offset));
+        let last = ranges.partition_point(|&(start, _)| start <= high.saturating_sub(map.offset));
+        for &(start, end) in &ranges[first..last] {
             extend(start + map.offset, end + map.offset);
         }
     } else {
-        for &(start, end) in ranges.iter().rev() {
+        let first = ranges.partition_point(|&(_, end)| end < map.offset.saturating_sub(high));
+        let last = ranges.partition_point(|&(start, _)| start <= map.offset.saturating_sub(low));
+        for &(start, end) in ranges[first..last].iter().rev() {
             extend(map.offset - end, map.offset - start);
         }
     }
