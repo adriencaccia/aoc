@@ -97,6 +97,9 @@ pub fn part1(input: &str) -> i64 {
         .fold(PI_ITEM, |acc, instruction| instruction.run(acc))
 }
 
+// The input's walk ends with 78956 ranges
+const MAX_RANGES: usize = 1 << 17;
+
 /// Appends the parts of increasing `ranges` within `low..=high`, merging those that touch
 fn extend_within(
     target: &mut Vec<(i64, i64)>,
@@ -118,8 +121,9 @@ fn extend_within(
 /// Walks the program backwards from the item number, keeping the increasing ranges of values that
 /// lead to it
 pub fn part2(input: &str) -> u64 {
-    let mut ranges = vec![(PI_ITEM, PI_ITEM)];
-    let mut before = Vec::new();
+    let mut ranges = Vec::with_capacity(MAX_RANGES);
+    ranges.push((PI_ITEM, PI_ITEM));
+    let mut before = Vec::with_capacity(MAX_RANGES);
     for instruction in parse(input).iter().rev() {
         before.clear();
         // Values that ran the instruction and values that skipped it lie on either side of its
