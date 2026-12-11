@@ -115,22 +115,28 @@ pub fn part1(input: &str) -> i64 {
 // The input's walk ends with 78956 ranges
 const MAX_RANGES: usize = 1 << 17;
 
-/// Appends, in increasing order, the mapped values of increasing `ranges` within `low..=high`,
-/// merging ranges that touch
-fn extend_within(
-    target: &mut Vec<(i64, i64)>,
+impl Condition {
+    /// The values that ran the instruction and those that skipped it, in increasing order: each
+    /// part lies on its side of the limit, with the map of its stored values
+    fn parts(&self, ran: Map, skipped: Map) -> [(Map, (i64, i64)); 2] {
+        match *self {
+            Condition::Below(limit) => [(ran, (i64::MIN, limit - 1)), (skipped, (limit, i64::MAX))],
+            Condition::Above(limit) => [(skipped, (i64::MIN, limit)), (ran, (limit + 1, i64::MAX))],
+        }
+    }
+}
+
+/// Visits, in increasing order, the mapped values of increasing `ranges` within `low..=high`
+fn for_each_within(
     ranges: &[(i64, i64)],
     map: Map,
     (low, high): (i64, i64),
+    mut visit: impl FnMut(i64, i64),
 ) {
-    let mut extend = |start: i64, end: i64| {
+    let mut clip = |start: i64, end: i64| {
         let (start, end) = (start.max(low), end.min(high));
-        if start > end {
-            return;
-        }
-        match target.last_mut() {
-            Some(last) if start <= last.1 + 1 => last.1 = last.1.max(end),
-            _ => target.push((start, end)),
+        if start <= end {
+            visit(start, end);
         }
     };
     // Only the ranges mapped into `low..=high` are visited, found by binary search
@@ -138,54 +144,60 @@ fn extend_within(
         let first = ranges.partition_point(|&(_, end)| end < low.saturating_sub(map.offset));
         let last = ranges.partition_point(|&(start, _)| start <= high.saturating_sub(map.offset));
         for &(start, end) in &ranges[first..last] {
-            extend(start + map.offset, end + map.offset);
+            clip(start + map.offset, end + map.offset);
         }
     } else {
         let first = ranges.partition_point(|&(_, end)| end < map.offset.saturating_sub(high));
         let last = ranges.partition_point(|&(start, _)| start <= map.offset.saturating_sub(low));
         for &(start, end) in ranges[first..last].iter().rev() {
-            extend(map.offset - end, map.offset - start);
+            clip(map.offset - end, map.offset - start);
         }
     }
 }
 
 /// Walks the program backwards from the item number, keeping the increasing ranges of values that
-/// lead to it: unconditional instructions only change how they map to the values
+/// lead to it: unconditional instructions only change how they map to the values, and the earliest
+/// condition's ranges are only counted
 pub fn part2(input: &str) -> u64 {
     let mut ranges = Vec::with_capacity(MAX_RANGES);
     ranges.push((PI_ITEM, PI_ITEM));
-    let mut before = Vec::with_capacity(MAX_RANGES);
+    let mut before: Vec<(i64, i64)> = Vec::with_capacity(MAX_RANGES);
     let mut map = IDENTITY;
     // Every line is longer than "acc = acc + 0"
     let mut program = Vec::with_capacity(input.len() / b"acc = acc + 0\n".len());
     program.extend(instructions(input));
-    for instruction in program.iter().rev() {
+    let earliest = program
+        .iter()
+        .position(|instruction| instruction.condition.is_some())
+        .unwrap();
+    for instruction in program[earliest + 1..].iter().rev() {
         let ran = instruction.operation.undo(map);
-        // Values that ran the instruction and values that skipped it lie on either side of its
-        // limit, so each part follows the other
-        match instruction.condition {
-            None => {
-                map = ran;
-                continue;
-            }
-            Some(Condition::Below(limit)) => {
-                before.clear();
-                extend_within(&mut before, &ranges, ran, (i64::MIN, limit - 1));
-                extend_within(&mut before, &ranges, map, (limit, i64::MAX));
-            }
-            Some(Condition::Above(limit)) => {
-                before.clear();
-                extend_within(&mut before, &ranges, map, (i64::MIN, limit));
-                extend_within(&mut before, &ranges, ran, (limit + 1, i64::MAX));
-            }
+        let Some(condition) = &instruction.condition else {
+            map = ran;
+            continue;
+        };
+        before.clear();
+        for (part_map, bounds) in condition.parts(ran, map) {
+            for_each_within(&ranges, part_map, bounds, |start, end| {
+                match before.last_mut() {
+                    // Merges ranges that touch
+                    Some(last) if start <= last.1 + 1 => last.1 = last.1.max(end),
+                    _ => before.push((start, end)),
+                }
+            });
         }
         std::mem::swap(&mut ranges, &mut before);
         map = IDENTITY;
     }
-    ranges
-        .iter()
-        .map(|(low, high)| (high - low + 1) as u64)
-        .sum()
+    let instruction = &program[earliest];
+    let condition = instruction.condition.as_ref().unwrap();
+    let mut count = 0;
+    for (part_map, bounds) in condition.parts(instruction.operation.undo(map), map) {
+        for_each_within(&ranges, part_map, bounds, |start, end| {
+            count += (end - start + 1) as u64;
+        });
+    }
+    count
 }
 
 #[cfg(test)]
