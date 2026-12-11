@@ -97,38 +97,61 @@ pub fn part1(input: &str) -> i64 {
         .fold(PI_ITEM, |acc, instruction| instruction.run(acc))
 }
 
-/// Walks the program backwards from the item number, keeping the ranges of values that lead to it
+/// Appends the parts of increasing `ranges` within `low..=high`, merging those that touch
+fn extend_within(
+    target: &mut Vec<(i64, i64)>,
+    ranges: impl Iterator<Item = (i64, i64)>,
+    (low, high): (i64, i64),
+) {
+    for (start, end) in ranges {
+        let (start, end) = (start.max(low), end.min(high));
+        if start > end {
+            continue;
+        }
+        match target.last_mut() {
+            Some(last) if start <= last.1 + 1 => last.1 = last.1.max(end),
+            _ => target.push((start, end)),
+        }
+    }
+}
+
+/// Walks the program backwards from the item number, keeping the increasing ranges of values that
+/// lead to it
 pub fn part2(input: &str) -> u64 {
     let mut ranges = vec![(PI_ITEM, PI_ITEM)];
     let mut before = Vec::new();
     for instruction in parse(input).iter().rev() {
         before.clear();
-        for &(low, high) in &ranges {
-            let (ran_low, ran_high) = instruction.operation.inverse((low, high));
-            match instruction.condition {
-                None => before.push((ran_low, ran_high)),
-                // Ran from values below the limit, skipped for values at or above it
-                Some(Condition::Below(limit)) => {
-                    before.push((ran_low, ran_high.min(limit - 1)));
-                    before.push((low.max(limit), high));
+        // Values that ran the instruction and values that skipped it lie on either side of its
+        // limit, so each part follows the other
+        let (ran, skipped) = match instruction.condition {
+            None => ((i64::MIN, i64::MAX), None),
+            Some(Condition::Below(limit)) => ((i64::MIN, limit - 1), Some((limit, i64::MAX))),
+            Some(Condition::Above(limit)) => ((limit + 1, i64::MAX), Some((i64::MIN, limit))),
+        };
+        let extend_ran = |before: &mut Vec<_>| {
+            let inverse = |&range| instruction.operation.inverse(range);
+            match instruction.operation {
+                Operation::Add(_) => extend_within(before, ranges.iter().map(inverse), ran),
+                // Subtracting from a number reverses the order of the ranges
+                Operation::SubtractFrom(_) => {
+                    extend_within(before, ranges.iter().rev().map(inverse), ran)
                 }
-                // Ran from values above the limit, skipped for values at or below it
-                Some(Condition::Above(limit)) => {
-                    before.push((ran_low.max(limit + 1), ran_high));
-                    before.push((low, high.min(limit)));
+            }
+        };
+        match (&instruction.condition, skipped) {
+            (Some(Condition::Above(_)), Some(skipped)) => {
+                extend_within(&mut before, ranges.iter().copied(), skipped);
+                extend_ran(&mut before);
+            }
+            (_, skipped) => {
+                extend_ran(&mut before);
+                if let Some(skipped) = skipped {
+                    extend_within(&mut before, ranges.iter().copied(), skipped);
                 }
             }
         }
-        before.retain(|(low, high)| low <= high);
-        before.sort_unstable();
-        // Merges touching ranges, else their count doubles with each condition
-        ranges.clear();
-        for &(low, high) in &before {
-            match ranges.last_mut() {
-                Some(last) if low <= last.1 + 1 => last.1 = last.1.max(high),
-                _ => ranges.push((low, high)),
-            }
-        }
+        std::mem::swap(&mut ranges, &mut before);
     }
     ranges
         .iter()
