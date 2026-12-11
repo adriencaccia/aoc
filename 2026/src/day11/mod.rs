@@ -19,6 +19,16 @@ struct Map {
 
 const IDENTITY: Map = Map { sign: 1, offset: 0 };
 
+impl Map {
+    fn apply(&self, (low, high): (i64, i64)) -> (i64, i64) {
+        if self.sign == 1 {
+            (low + self.offset, high + self.offset)
+        } else {
+            (self.offset - high, self.offset - low)
+        }
+    }
+}
+
 impl Operation {
     /// The map to the values the operation turns into those of `map`
     fn undo(&self, map: Map) -> Map {
@@ -156,8 +166,8 @@ fn for_each_within(
 }
 
 /// Walks the program backwards from the item number, keeping the increasing ranges of values that
-/// lead to it: unconditional instructions only change how they map to the values, and the earliest
-/// condition's ranges are only counted
+/// lead to it: unconditional instructions only change how they map to the values, and the two
+/// earliest conditions' ranges are only counted
 pub fn part2(input: &str) -> u64 {
     let mut ranges = Vec::with_capacity(MAX_RANGES);
     ranges.push((PI_ITEM, PI_ITEM));
@@ -166,11 +176,13 @@ pub fn part2(input: &str) -> u64 {
     // Every line is longer than "acc = acc + 0"
     let mut program = Vec::with_capacity(input.len() / b"acc = acc + 0\n".len());
     program.extend(instructions(input));
-    let earliest = program
+    let mut conditions = program
         .iter()
-        .position(|instruction| instruction.condition.is_some())
-        .unwrap();
-    for instruction in program[earliest + 1..].iter().rev() {
+        .enumerate()
+        .filter(|(_, instruction)| instruction.condition.is_some())
+        .map(|(index, _)| index);
+    let (earliest, second) = (conditions.next().unwrap(), conditions.next().unwrap());
+    for instruction in program[second + 1..].iter().rev() {
         let ran = instruction.operation.undo(map);
         let Some(condition) = &instruction.condition else {
             map = ran;
@@ -189,12 +201,33 @@ pub fn part2(input: &str) -> u64 {
         std::mem::swap(&mut ranges, &mut before);
         map = IDENTITY;
     }
-    let instruction = &program[earliest];
-    let condition = instruction.condition.as_ref().unwrap();
+    // The unconditional instructions between the two earliest conditions
+    let between = program[earliest + 1..second]
+        .iter()
+        .rev()
+        .fold(IDENTITY, |map, instruction| instruction.operation.undo(map));
+    let earliest = &program[earliest];
+    let earliest_parts = earliest
+        .condition
+        .as_ref()
+        .unwrap()
+        .parts(earliest.operation.undo(between), between);
+    let second = &program[second];
     let mut count = 0;
-    for (part_map, bounds) in condition.parts(instruction.operation.undo(map), map) {
+    for (part_map, bounds) in second
+        .condition
+        .as_ref()
+        .unwrap()
+        .parts(second.operation.undo(map), map)
+    {
         for_each_within(&ranges, part_map, bounds, |start, end| {
-            count += (end - start + 1) as u64;
+            for (map, (low, high)) in earliest_parts {
+                let (start, end) = map.apply((start, end));
+                let (start, end) = (start.max(low), end.min(high));
+                if start <= end {
+                    count += (end - start + 1) as u64;
+                }
+            }
         });
     }
     count
