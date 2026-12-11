@@ -10,12 +10,27 @@ enum Condition {
     Above(i64),
 }
 
+/// The values `sign * value + offset` of stored values
+#[derive(Clone, Copy)]
+struct Map {
+    sign: i64,
+    offset: i64,
+}
+
+const IDENTITY: Map = Map { sign: 1, offset: 0 };
+
 impl Operation {
-    /// Values the operation maps into the range `low..=high`
-    fn inverse(&self, (low, high): (i64, i64)) -> (i64, i64) {
+    /// The map to the values the operation turns into those of `map`
+    fn undo(&self, map: Map) -> Map {
         match *self {
-            Operation::Add(number) => (low - number, high - number),
-            Operation::SubtractFrom(number) => (number - high, number - low),
+            Operation::Add(number) => Map {
+                offset: map.offset - number,
+                ..map
+            },
+            Operation::SubtractFrom(number) => Map {
+                sign: -map.sign,
+                offset: number - map.offset,
+            },
         }
     }
 }
@@ -100,62 +115,64 @@ pub fn part1(input: &str) -> i64 {
 // The input's walk ends with 78956 ranges
 const MAX_RANGES: usize = 1 << 17;
 
-/// Appends the parts of increasing `ranges` within `low..=high`, merging those that touch
+/// Appends, in increasing order, the mapped values of increasing `ranges` within `low..=high`,
+/// merging ranges that touch
 fn extend_within(
     target: &mut Vec<(i64, i64)>,
-    ranges: impl Iterator<Item = (i64, i64)>,
+    ranges: &[(i64, i64)],
+    map: Map,
     (low, high): (i64, i64),
 ) {
-    for (start, end) in ranges {
+    let mut extend = |start: i64, end: i64| {
         let (start, end) = (start.max(low), end.min(high));
         if start > end {
-            continue;
+            return;
         }
         match target.last_mut() {
             Some(last) if start <= last.1 + 1 => last.1 = last.1.max(end),
             _ => target.push((start, end)),
         }
+    };
+    if map.sign == 1 {
+        for &(start, end) in ranges {
+            extend(start + map.offset, end + map.offset);
+        }
+    } else {
+        for &(start, end) in ranges.iter().rev() {
+            extend(map.offset - end, map.offset - start);
+        }
     }
 }
 
 /// Walks the program backwards from the item number, keeping the increasing ranges of values that
-/// lead to it
+/// lead to it: unconditional instructions only change how they map to the values
 pub fn part2(input: &str) -> u64 {
     let mut ranges = Vec::with_capacity(MAX_RANGES);
     ranges.push((PI_ITEM, PI_ITEM));
     let mut before = Vec::with_capacity(MAX_RANGES);
+    let mut map = IDENTITY;
     for instruction in parse(input).iter().rev() {
-        before.clear();
+        let ran = instruction.operation.undo(map);
         // Values that ran the instruction and values that skipped it lie on either side of its
         // limit, so each part follows the other
-        let (ran, skipped) = match instruction.condition {
-            None => ((i64::MIN, i64::MAX), None),
-            Some(Condition::Below(limit)) => ((i64::MIN, limit - 1), Some((limit, i64::MAX))),
-            Some(Condition::Above(limit)) => ((limit + 1, i64::MAX), Some((i64::MIN, limit))),
-        };
-        let extend_ran = |before: &mut Vec<_>| {
-            let inverse = |&range| instruction.operation.inverse(range);
-            match instruction.operation {
-                Operation::Add(_) => extend_within(before, ranges.iter().map(inverse), ran),
-                // Subtracting from a number reverses the order of the ranges
-                Operation::SubtractFrom(_) => {
-                    extend_within(before, ranges.iter().rev().map(inverse), ran)
-                }
+        match instruction.condition {
+            None => {
+                map = ran;
+                continue;
             }
-        };
-        match (&instruction.condition, skipped) {
-            (Some(Condition::Above(_)), Some(skipped)) => {
-                extend_within(&mut before, ranges.iter().copied(), skipped);
-                extend_ran(&mut before);
+            Some(Condition::Below(limit)) => {
+                before.clear();
+                extend_within(&mut before, &ranges, ran, (i64::MIN, limit - 1));
+                extend_within(&mut before, &ranges, map, (limit, i64::MAX));
             }
-            (_, skipped) => {
-                extend_ran(&mut before);
-                if let Some(skipped) = skipped {
-                    extend_within(&mut before, ranges.iter().copied(), skipped);
-                }
+            Some(Condition::Above(limit)) => {
+                before.clear();
+                extend_within(&mut before, &ranges, map, (i64::MIN, limit));
+                extend_within(&mut before, &ranges, ran, (limit + 1, i64::MAX));
             }
         }
         std::mem::swap(&mut ranges, &mut before);
+        map = IDENTITY;
     }
     ranges
         .iter()
