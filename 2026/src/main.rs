@@ -16,6 +16,10 @@ macro_rules! run_day {
         println!("part1: {}", $module::part1(input));
         println!("part2: {}", $module::part2(input));
     }};
+    ($day:expr, $module:ident, part1) => {{
+        let input = include_str!(concat!("day", stringify!($day), "/input.txt"));
+        println!("part1: {}", $module::part1(input));
+    }};
 }
 
 fn run_day(day: u8) {
@@ -33,7 +37,7 @@ fn run_day(day: u8) {
         9 => run_day!(9, day9),
         10 => run_day!(10, day10),
         11 => run_day!(11, day11),
-        12 => run_day!(12, day12),
+        12 => run_day!(12, day12, part1),
         _ => Default::default(),
     };
 }
